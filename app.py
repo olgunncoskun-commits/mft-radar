@@ -274,39 +274,45 @@ def ping():
 @app.route("/api/matches")
 def api_matches():
     try:
-        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.row_factory = sqlite3.Row
-    c = conn.cursor()
-    c.execute('''
-        SELECT s.* FROM snapshots s
-        INNER JOIN (
-            SELECT match_id, MAX(ts) AS max_ts
-            FROM snapshots
-            GROUP BY match_id
-        ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
-        ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
-    ''')
+        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.row_factory = sqlite3.Row
+        c = conn.cursor()
+        c.execute("""
+            SELECT s.* FROM snapshots s
+            INNER JOIN (
+                SELECT match_id, MAX(ts) AS max_ts
+                FROM snapshots
+                GROUP BY match_id
+            ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
+            ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
+        """)
         rows = [dict(r) for r in c.fetchall()]
         conn.close()
         return jsonify(rows)
     except Exception as e:
-        print("API acilis beklemesi:", e)
-        return jsonify([])
+        return jsonify({"error": str(e)}), 200
 
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.row_factory = sqlite3.Row
-    c = conn.cursor()
-    c.execute('''
-        SELECT minute, xg_h, xg_a, mom_h, mom_a, tempo_h, tempo_a, mft_h, mft_a, mft_total
-        FROM snapshots
-        WHERE match_id = ?
-        ORDER BY ts ASC LIMIT 30
-    ''', (match_id,))
-    rows = [dict(r) for r in c.fetchall()]
-    conn.close()
-    return jsonify(rows)
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.row_factory = sqlite3.Row
+        c = conn.cursor()
+        c.execute("""
+            SELECT minute, xg_h, xg_a, mom_h, mom_a, tempo_h, tempo_a, mft_h, mft_a, mft_total
+            FROM snapshots
+            WHERE match_id = ?
+            ORDER BY ts ASC LIMIT 30
+        """, (match_id,))
+        rows = [dict(r) for r in c.fetchall()]
+        conn.close()
+        return jsonify(rows)
+    except Exception:
+        return jsonify([])
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5055))
