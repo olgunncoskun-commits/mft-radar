@@ -330,10 +330,10 @@ def api_debug():
 
 @app.route("/api/matches")
 def api_matches():
-    if LATEST_MATCHES:
-        return jsonify(LATEST_MATCHES)
     try:
         conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
         c.execute('''
@@ -348,8 +348,9 @@ def api_matches():
         rows = [dict(r) for r in c.fetchall()]
         conn.close()
         return jsonify(rows)
-    except Exception:
-        return jsonify([])
+    except Exception as e:
+        print("API hata:", e)
+        return jsonify(LATEST_MATCHES if LATEST_MATCHES else [])
 
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
