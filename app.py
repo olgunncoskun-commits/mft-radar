@@ -243,8 +243,10 @@ def run_cycle():
             rel = int(min(96, max(45, 52 + (diff * 1.4) + (max(xg_delta_h, xg_delta_a) * 0.8) + (8 if minute >= 65 else 0))))
             if recent_goal:
                 signal = 0
+            elif not prev:
+                signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and 20 <= minute <= 85) else 0
             else:
-                signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and active_fresh >= 1.5 and 20 <= minute <= 85) else 0
+                signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and active_fresh >= 1.2 and 20 <= minute <= 85) else 0
 
         c.execute('''
             INSERT INTO snapshots (
@@ -305,6 +307,13 @@ def index():
 @app.route("/ping")
 def ping():
     return "OK", 200
+
+@app.route("/api/debug")
+def api_debug():
+    return jsonify({
+        "cached_matches": len(LATEST_MATCHES),
+        "sample": LATEST_MATCHES[0] if LATEST_MATCHES else None
+    })
 
 @app.route("/api/matches")
 def api_matches():
