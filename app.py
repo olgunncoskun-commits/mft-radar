@@ -260,6 +260,7 @@ def background_worker():
             print("Worker hata:", e)
         time.sleep(55)
 
+init_db()
 threading.Thread(target=background_worker, daemon=True).start()
 
 @app.route("/")
@@ -272,7 +273,8 @@ def ping():
 
 @app.route("/api/matches")
 def api_matches():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
     c.execute('''
@@ -284,9 +286,12 @@ def api_matches():
         ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
         ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
     ''')
-    rows = [dict(r) for r in c.fetchall()]
-    conn.close()
-    return jsonify(rows)
+        rows = [dict(r) for r in c.fetchall()]
+        conn.close()
+        return jsonify(rows)
+    except Exception as e:
+        print("API acilis beklemesi:", e)
+        return jsonify([])
 
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
