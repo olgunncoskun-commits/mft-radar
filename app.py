@@ -326,14 +326,29 @@ def api_history(match_id):
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
         c.execute("""
-            SELECT minute, xg_h, xg_a, mom_h, mom_a, tempo_h, tempo_a, mft_h, mft_a, mft_total
+            SELECT minute, home_score, away_score, xg_h, xg_a, mom_h, mom_a, tempo_h, tempo_a, mft_h, mft_a, mft_total
             FROM snapshots
             WHERE match_id = ?
-            ORDER BY ts ASC LIMIT 30
+            ORDER BY ts ASC LIMIT 120
         """, (match_id,))
-        rows = [dict(r) for r in c.fetchall()]
+        all_rows = [dict(r) for r in c.fetchall()]
+        
+        goals = []
+        prev_h, prev_a = 0, 0
+        for idx, r in enumerate(all_rows):
+            h, a = r["home_score"], r["away_score"]
+            if idx == 0:
+                if h > 0 or a > 0:
+                    goals.append(f"⚽ İlk kayıt öncesi ({h}-{a})")
+            else:
+                if h > prev_h:
+                    goals.append(f"⚽ {r['minute']}' Ev ({h}-{a})")
+                if a > prev_a:
+                    goals.append(f"⚽ {r['minute']}' Dep ({h}-{a})")
+            prev_h, prev_a = h, a
+
         conn.close()
-        return jsonify(rows)
+        return jsonify({"history": all_rows[-30:], "goals": goals})
     except Exception:
         return jsonify([])
 

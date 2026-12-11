@@ -135,6 +135,11 @@
     </div>
   </div>
 
+  <div class="box" id="goals-box" style="display:none;">
+    <div class="box-title"><span>⚽ Gol Dakikaları</span></div>
+    <div id="goal-times" style="font-size:13px; color:#fbbf24; font-weight:600; display:flex; flex-wrap:wrap; gap:8px;"></div>
+  </div>
+
   <div class="box">
     <div class="box-title"><span>Maç İstatistikleri</span></div>
     <div id="raw-stats"></div>
@@ -224,7 +229,7 @@ function renderList() {
         <span style="flex:1;text-align:right;">${m.away_team}</span>
       </div>
       <div class="metrics-row">
-        <span>MFT: <b style="color:#10b981;">${Math.round(m.mft_h)}</b> - <b style="color:#f59e0b;">${Math.round(m.mft_a)}</b> (Top: <b>${Math.round(m.mft_total)}</b>)</span>
+        <span>MFT: <b style="color:#10b981;">${Math.round(m.mft_h)}</b>-<b style="color:#f59e0b;">${Math.round(m.mft_a)}</b> (Top:<b>${Math.round(m.mft_total)}</b>) <span style="color:#38bdf8;font-size:11px;margin-left:4px;">🔥+${Math.max(0, ((m.mft_h > m.mft_a ? (m.xg_delta_h + m.mom_delta_h) : (m.xg_delta_a + m.mom_delta_a)) || 0)).toFixed(1)}</span></span>
         <span>${m.advantage !== 'YOK' && m.advantage !== 'VERİ YOK' ? `<span class="adv-tag">${m.advantage} %${m.reliability}</span>` : `<span style="color:#64748b;">Güven: %${m.reliability}</span>`}</span>
       </div>
     </div>
@@ -293,7 +298,16 @@ async function openDetail(m) {
     statBarHtml('Tehlikeli Atak', m.da_h || 0, m.da_a || 0);
 
   const hRes = await fetch(`/api/history/${m.match_id}`);
-  const hist = await hRes.json();
+  const hData = await hRes.json();
+  const hist = Array.isArray(hData) ? hData : (hData.history || []);
+  const goals = hData.goals || [];
+  const gBox = document.getElementById('goals-box');
+  if (goals.length > 0) {
+    gBox.style.display = 'block';
+    document.getElementById('goal-times').innerHTML = goals.map(g => `<span style="background:#162438;border:1px solid #263850;padding:4px 10px;border-radius:8px;">${g}</span>`).join('');
+  } else {
+    gBox.style.display = 'none';
+  }
   const labels = hist.map(x => x.minute + "'");
   const dataH = hist.map(x => x.mft_h);
   const dataA = hist.map(x => x.mft_a);
