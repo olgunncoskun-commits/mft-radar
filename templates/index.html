@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0b131e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>MFT Radar</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0b131e; color: #e2e8f0; padding-bottom: 40px; }
+    .header { background: #101b2b; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e2d42; position: sticky; top: 0; z-index: 10; }
+    .header h1 { font-size: 18px; font-weight: 700; color: #38bdf8; letter-spacing: 0.5px; }
+    .header-right { display: flex; align-items: center; gap: 8px; }
+    .sound-btn { background: #162438; border: 1px solid #263850; color: #94a3b8; padding: 4px 10px; border-radius: 10px; font-size: 12px; cursor: pointer; }
+    .sound-btn.on { color: #10b981; border-color: #10b981; background: rgba(16, 185, 129, 0.12); }
+    .badge-live { background: rgba(16, 185, 129, 0.15); color: #10b981; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+    .tabs { display: flex; gap: 8px; padding: 12px 16px; }
+    .tab { flex: 1; text-align: center; padding: 10px; background: #132033; border-radius: 10px; font-size: 13px; font-weight: 600; color: #94a3b8; border: 1px solid #1e2d42; cursor: pointer; }
+    .tab.active { background: #1d3554; color: #38bdf8; border-color: #38bdf8; }
+    .list { padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
+    .card { background: #121e2e; border: 1px solid #1e2d42; border-radius: 14px; padding: 14px; cursor: pointer; transition: 0.15s; }
+    .card.signal-card { border-color: #f59e0b; background: linear-gradient(145deg, #162234, #1e1d18); }
+    .card-top { display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; margin-bottom: 8px; }
+    .min-pill { background: #1e2d42; color: #10b981; padding: 2px 8px; border-radius: 8px; font-weight: 700; }
+    .teams { display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+    .score { background: #0b131e; padding: 4px 12px; border-radius: 8px; color: #fff; font-size: 16px; border: 1px solid #263850; }
+    .metrics-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; border-top: 1px solid #1e2d42; padding-top: 8px; }
+    .adv-tag { background: rgba(245, 158, 11, 0.2); color: #fbbf24; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px; }
+
+    .modal { display: none; position: fixed; inset: 0; background: #0b131e; z-index: 50; overflow-y: auto; padding: 16px; }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .back-btn { background: #162438; border: 1px solid #263850; color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 13px; cursor: pointer; }
+    .box { background: #121e2e; border: 1px solid #1e2d42; border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .box-title { font-size: 13px; color: #94a3b8; margin-bottom: 12px; font-weight: 600; display: flex; justify-content: space-between; }
+    .rings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+    .ring { width: 58px; height: 58px; border-radius: 50%; margin: 0 auto 6px; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; border: 4px solid #1e2d42; }
+    .ring.green { border-color: #10b981; }
+    .ring.orange { border-color: #f59e0b; }
+    .ring.purple { border-color: #a855f7; }
+    .ring.blue { border-color: #38bdf8; }
+    .ring-lbl { font-size: 11px; color: #94a3b8; }
+    .diff-row { display: flex; justify-content: space-around; align-items: center; margin: 12px 0; }
+    .diff-val { font-size: 24px; font-weight: 800; }
+    .bar-bg { height: 8px; background: #1e2d42; border-radius: 6px; overflow: hidden; display: flex; }
+    .bar-h { background: #10b981; height: 100%; }
+    .bar-a { background: #ef4444; height: 100%; }
+    .comp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .comp-card { background: #162438; border: 1px solid #22354f; border-radius: 10px; padding: 10px; }
+    .comp-name { font-size: 11px; color: #94a3b8; margin-bottom: 6px; }
+    .comp-nums { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+    .delta-row { display: flex; justify-content: space-between; font-size: 10px; margin-top: 6px; }
+    .stat-item { margin-bottom: 10px; }
+    .stat-labels { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; font-weight: 600; }
+    .stat-labels span:nth-child(2) { color: #94a3b8; font-weight: 500; font-size: 11px; }
+    canvas { max-height: 150px; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>MFT RADAR</h1>
+  <div class="header-right">
+    <button class="sound-btn" id="sound-btn" onclick="toggleSound()">🔇 Ses Kapalı</button>
+    <span class="badge-live" id="count-badge">Yükleniyor...</span>
+  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab active" id="tab-sig" onclick="setFilter('sig')">⚡ Gol Sinyalleri (20'-85')</div>
+  <div class="tab" id="tab-all" onclick="setFilter('all')">📊 Tüm Canlı Maçlar</div>
+</div>
+
+<div class="list" id="match-list"></div>
+
+<div class="modal" id="detail-modal">
+  <div class="modal-header">
+    <button class="back-btn" onclick="closeModal()">← Geri</button>
+    <span id="d-min" class="min-pill">73'</span>
+  </div>
+  <div class="teams" style="padding: 0 4px 12px;">
+    <span id="d-home" style="flex:1;">Ev Sahibi</span>
+    <span id="d-score" class="score">0 - 0</span>
+    <span id="d-away" style="flex:1; text-align:right;">Deplasman</span>
+  </div>
+
+  <div class="box">
+    <div class="box-title"><span>MFT Skor Özeti</span></div>
+    <div class="rings">
+      <div><div class="ring green" id="r-h">0</div><div class="ring-lbl">Ev Sahibi</div></div>
+      <div><div class="ring orange" id="r-a">0</div><div class="ring-lbl">Deplasman</div></div>
+      <div><div class="ring purple" id="r-tot">0</div><div class="ring-lbl">Toplam</div></div>
+      <div><div class="ring blue" id="r-avg">0</div><div class="ring-lbl">Ortalama</div></div>
+    </div>
+  </div>
+
+  <div class="box">
+    <div class="box-title">
+      <span>MFT Farkı</span>
+      <span class="adv-tag" id="d-adv">AVANTAJLI</span>
+    </div>
+    <div class="diff-row">
+      <div style="text-align:center;"><div style="font-size:11px;color:#94a3b8;">Ev Sahibi</div><div class="diff-val" style="color:#10b981;" id="d-mft-h">0</div></div>
+      <div style="text-align:center;"><div style="font-size:11px;color:#94a3b8;">Deplasman</div><div class="diff-val" style="color:#ef4444;" id="d-mft-a">0</div></div>
+    </div>
+    <div class="bar-bg">
+      <div class="bar-h" id="d-bar-h" style="width:50%"></div>
+      <div class="bar-a" id="d-bar-a" style="width:50%"></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:10px; color:#94a3b8;">
+      <span>Güvenilirlik</span>
+      <span style="color:#38bdf8; font-weight:700;" id="d-rel">%85</span>
+    </div>
+  </div>
+
+  <div class="box">
+    <div class="box-title"><span>Bileşen Analizi (Son 10 Dk İvme)</span></div>
+    <div class="comp-grid">
+      <div class="comp-card">
+        <div class="comp-name">xG Bileşeni</div>
+        <div class="comp-nums"><span style="color:#10b981;" id="c-xg-h">0</span><span style="color:#f59e0b;" id="c-xg-a">0</span></div>
+        <div class="delta-row"><span style="color:#10b981;" id="dl-xg-h">+0</span><span style="color:#f59e0b;" id="dl-xg-a">+0</span></div>
+      </div>
+      <div class="comp-card">
+        <div class="comp-name">Momentum</div>
+        <div class="comp-nums"><span style="color:#10b981;" id="c-mom-h">0</span><span style="color:#f59e0b;" id="c-mom-a">0</span></div>
+        <div class="delta-row"><span style="color:#10b981;" id="dl-mom-h">+0</span><span style="color:#f59e0b;" id="dl-mom-a">+0</span></div>
+      </div>
+      <div class="comp-card">
+        <div class="comp-name">Tempo</div>
+        <div class="comp-nums"><span style="color:#10b981;" id="c-tmp-h">0</span><span style="color:#f59e0b;" id="c-tmp-a">0</span></div>
+        <div class="delta-row"><span style="color:#94a3b8;">Hız</span><span style="color:#38bdf8;">Aktif</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="box">
+    <div class="box-title"><span>Maç İstatistikleri</span></div>
+    <div id="raw-stats"></div>
+  </div>
+
+  <div class="box">
+    <div class="box-title"><span>MFT Zaman Çizelgesi</span></div>
+    <canvas id="mftChart"></canvas>
+  </div>
+</div>
+
+<script>
+let allMatches = [];
+let currentFilter = 'sig';
+let chartInstance = null;
+let soundEnabled = false;
+let alertedIds = new Set();
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  const btn = document.getElementById('sound-btn');
+  btn.innerText = soundEnabled ? '🔔 Ses Açık' : '🔇 Ses Kapalı';
+  btn.classList.toggle('on', soundEnabled);
+  if (soundEnabled) playBeep();
+}
+
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.35);
+  } catch (e) {}
+}
+
+function setFilter(f) {
+  currentFilter = f;
+  document.getElementById('tab-sig').classList.toggle('active', f === 'sig');
+  document.getElementById('tab-all').classList.toggle('active', f === 'all');
+  renderList();
+}
+
+async function fetchMatches() {
+  try {
+    const res = await fetch('/api/matches');
+    allMatches = await res.json();
+    const sigMatches = allMatches.filter(m => m.signal === 1);
+    document.getElementById('count-badge').innerText = `${sigMatches.length} Sinyal / ${allMatches.length} Maç`;
+
+    let hasNew = false;
+    sigMatches.forEach(m => {
+      if (!alertedIds.has(m.match_id)) {
+        alertedIds.add(m.match_id);
+        hasNew = true;
+      }
+    });
+    if (hasNew && soundEnabled) playBeep();
+
+    renderList();
+  } catch (e) {}
+}
+
+function renderList() {
+  const list = document.getElementById('match-list');
+  const filtered = currentFilter === 'sig' ? allMatches.filter(m => m.signal === 1) : allMatches;
+  if (filtered.length === 0) {
+    list.innerHTML = `<div style="text-align:center;color:#64748b;padding:40px 10px;font-size:13px;">${currentFilter === 'sig' ? '20\'-85\' aralığında eşiği geçen sinyal yok. Tüm Canlı Maçlar sekmesinden anlık MFT skorlarını izleyebilirsin.' : 'Canlı maç verisi bekleniyor...'}</div>`;
+    return;
+  }
+  list.innerHTML = filtered.map(m => `
+    <div class="card ${m.signal === 1 ? 'signal-card' : ''}" onclick='openDetail(${JSON.stringify(m).replace(/'/g, "&#39;")})'>
+      <div class="card-top">
+        <span>${m.league}</span>
+        <span class="min-pill">${m.minute}'</span>
+      </div>
+      <div class="teams">
+        <span style="flex:1;">${m.home_team}</span>
+        <span class="score">${m.home_score} - ${m.away_score}</span>
+        <span style="flex:1;text-align:right;">${m.away_team}</span>
+      </div>
+      <div class="metrics-row">
+        <span>MFT: <b style="color:#10b981;">${Math.round(m.mft_h)}</b> - <b style="color:#f59e0b;">${Math.round(m.mft_a)}</b> (Top: <b>${Math.round(m.mft_total)}</b>)</span>
+        <span>${m.advantage !== 'YOK' && m.advantage !== 'VERİ YOK' ? `<span class="adv-tag">${m.advantage} %${m.reliability}</span>` : `<span style="color:#64748b;">Güven: %${m.reliability}</span>`}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function statBarHtml(label, h, a, suffix = '') {
+  const tot = Math.max(1, h + a);
+  const ph = (h === 0 && a === 0) ? 50 : (h / tot) * 100;
+  const pa = (h === 0 && a === 0) ? 50 : (a / tot) * 100;
+  return `
+    <div class="stat-item">
+      <div class="stat-labels">
+        <span style="color:#10b981;">${h}${suffix}</span>
+        <span>${label}</span>
+        <span style="color:#ef4444;">${a}${suffix}</span>
+      </div>
+      <div class="bar-bg" style="height:6px;">
+        <div class="bar-h" style="width:${ph}%"></div>
+        <div class="bar-a" style="width:${pa}%"></div>
+      </div>
+    </div>
+  `;
+}
+
+async function openDetail(m) {
+  document.getElementById('detail-modal').style.display = 'block';
+  document.getElementById('d-min').innerText = m.minute + "'";
+  document.getElementById('d-home').innerText = m.home_team;
+  document.getElementById('d-away').innerText = m.away_team;
+  document.getElementById('d-score').innerText = `${m.home_score} - ${m.away_score}`;
+
+  document.getElementById('r-h').innerText = Math.round(m.mft_h);
+  document.getElementById('r-a').innerText = Math.round(m.mft_a);
+  document.getElementById('r-tot').innerText = Math.round(m.mft_total);
+  document.getElementById('r-avg').innerText = Math.round(m.mft_total / 2);
+
+  document.getElementById('d-adv').innerText = (m.advantage === 'YOK' || m.advantage === 'VERİ YOK') ? 'DENGELİ' : `${m.advantage} AVANTAJLI`;
+  document.getElementById('d-mft-h').innerText = m.mft_h.toFixed(1);
+  document.getElementById('d-mft-a').innerText = m.mft_a.toFixed(1);
+  const tot = Math.max(1, m.mft_h + m.mft_a);
+  document.getElementById('d-bar-h').style.width = ((m.mft_h / tot) * 100) + '%';
+  document.getElementById('d-bar-a').style.width = ((m.mft_a / tot) * 100) + '%';
+  document.getElementById('d-rel').innerText = '%' + m.reliability;
+
+  document.getElementById('c-xg-h').innerText = Math.round(m.xg_h);
+  document.getElementById('c-xg-a').innerText = Math.round(m.xg_a);
+  document.getElementById('dl-xg-h').innerText = (m.xg_delta_h >= 0 ? '+' : '') + m.xg_delta_h;
+  document.getElementById('dl-xg-a').innerText = (m.xg_delta_a >= 0 ? '+' : '') + m.xg_delta_a;
+
+  document.getElementById('c-mom-h').innerText = Math.round(m.mom_h);
+  document.getElementById('c-mom-a').innerText = Math.round(m.mom_a);
+  document.getElementById('dl-mom-h').innerText = (m.mom_delta_h >= 0 ? '+' : '') + m.mom_delta_h;
+  document.getElementById('dl-mom-a').innerText = (m.mom_delta_a >= 0 ? '+' : '') + m.mom_delta_a;
+
+  document.getElementById('c-tmp-h').innerText = Math.round(m.tempo_h);
+  document.getElementById('c-tmp-a').innerText = Math.round(m.tempo_a);
+
+  document.getElementById('raw-stats').innerHTML =
+    statBarHtml('Beklenen Gol (xG)', (m.raw_xg_h || 0).toFixed(2), (m.raw_xg_a || 0).toFixed(2)) +
+    statBarHtml('Topa Sahip Olma', m.pos_h || 0, m.pos_a || 0, '%') +
+    statBarHtml('Toplam Şut', m.tot_s_h || 0, m.tot_s_a || 0) +
+    statBarHtml('İsabetli Şut', m.sot_h || 0, m.sot_a || 0) +
+    statBarHtml('Ceza Sahası İçi Şut', m.box_h || 0, m.box_a || 0) +
+    statBarHtml('Korner', m.cor_h || 0, m.cor_a || 0) +
+    statBarHtml('Tehlikeli Atak', m.da_h || 0, m.da_a || 0);
+
+  const hRes = await fetch(`/api/history/${m.match_id}`);
+  const hist = await hRes.json();
+  const labels = hist.map(x => x.minute + "'");
+  const dataH = hist.map(x => x.mft_h);
+  const dataA = hist.map(x => x.mft_a);
+
+  if (chartInstance) chartInstance.destroy();
+  const ctx = document.getElementById('mftChart').getContext('2d');
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Ev Sahibi', data: dataH, borderColor: '#10b981', tension: 0.3, pointRadius: 2 },
+        { label: 'Deplasman', data: dataA, borderColor: '#f59e0b', tension: 0.3, pointRadius: 2 }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#94a3b8', font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: '#64748b' }, grid: { color: '#1e2d42' } },
+        y: { ticks: { color: '#64748b' }, grid: { color: '#1e2d42' } }
+      }
+    }
+  });
+}
+
+function closeModal() {
+  document.getElementById('detail-modal').style.display = 'none';
+}
+
+fetchMatches();
+setInterval(fetchMatches, 15000);
+</script>
+</body>
+</html>
