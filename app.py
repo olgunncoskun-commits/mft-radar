@@ -8,7 +8,6 @@ from flask import Flask, render_template, jsonify
 
 app = Flask(__name__)
 DB_PATH = "mft_data.db"
-LATEST_MATCHES = []
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
@@ -215,38 +214,15 @@ def run_cycle():
                 mom_delta_h = round(mom_comp_h * 0.30, 1)
                 mom_delta_a = round(mom_comp_a * 0.30, 1)
 
-            # V2: Son 8 dakikada gol olup olmadigini kontrol et
-            c.execute("""
-                SELECT home_score, away_score FROM snapshots
-                WHERE match_id = ? AND ts >= ?
-                ORDER BY ts ASC LIMIT 1
-            """, (m["id"], now_ts - 480))
-            past_score = c.fetchone()
-            recent_goal = False
-            if past_score and (past_score[0] != m["hs"] or past_score[1] != m["as"]):
-                recent_goal = True
-
             diff = abs(mft_h - mft_a)
             advantage = "YOK"
-            if recent_goal:
-                advantage = "GOL SONRASI"
-            elif mft_h - mft_a >= 8:
+            if mft_h - mft_a >= 8:
                 advantage = "EV SAHİBİ"
             elif mft_a - mft_h >= 8:
                 advantage = "DEPLASMAN"
 
-            # Taze baski kontrolu (Son 7-10 dk artis)
-            fresh_h = xg_delta_h + mom_delta_h
-            fresh_a = xg_delta_a + mom_delta_a
-            active_fresh = fresh_h if mft_h > mft_a else fresh_a
-
             rel = int(min(96, max(45, 52 + (diff * 1.4) + (max(xg_delta_h, xg_delta_a) * 0.8) + (8 if minute >= 65 else 0))))
-            if recent_goal:
-                signal = 0
-            elif not prev:
-                signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and 20 <= minute <= 85) else 0
-            else:
-                signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and active_fresh >= 1.2 and 20 <= minute <= 85) else 0
+            signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and 20 <= minute <= 85) else 0
 
         c.execute('''
             INSERT INTO snapshots (
@@ -269,24 +245,10 @@ def run_cycle():
             st["box_h"], st["box_a"], st["cor_h"], st["cor_a"],
             st["da_h"], st["da_a"]
         ))
-        conn.commit()
         time.sleep(0.08)
 
     c.execute("DELETE FROM snapshots WHERE ts < ?", (now_ts - 10800,))
     conn.commit()
-    conn.row_factory = sqlite3.Row
-    c2 = conn.cursor()
-    c2.execute('''
-        SELECT s.* FROM snapshots s
-        INNER JOIN (
-            SELECT match_id, MAX(ts) AS max_ts
-            FROM snapshots
-            GROUP BY match_id
-        ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
-        ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
-    ''')
-    global LATEST_MATCHES
-    LATEST_MATCHES = [dict(r) for r in c2.fetchall()]
     conn.close()
 
 def background_worker():
@@ -308,49 +270,23 @@ def index():
 def ping():
     return "OK", 200
 
-@app.route("/api/debug")
-def api_debug():
-    try:
-        r = requests.get("https://global.flashscore.ninja/2/x/feed/f_1_0_3_en_1", headers=HEADERS, timeout=10)
-        parsed = parse_fs_feed(r.text) if r.status_code == 200 else []
-        conn = sqlite3.connect(DB_PATH, timeout=10.0)
-        c = conn.cursor()
-        c.execute("SELECT COUNT(*) FROM snapshots")
-        db_count = c.fetchone()[0]
-        conn.close()
-        return jsonify({
-            "cached_matches": len(LATEST_MATCHES),
-            "db_rows": db_count,
-            "fs_status": r.status_code,
-            "fs_live_parsed": len(parsed),
-            "sample_parsed": parsed[0] if parsed else None
-        })
-    except Exception as e:
-        return jsonify({"error": str(e)})
-
 @app.route("/api/matches")
 def api_matches():
-    try:
-        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
-        conn.row_factory = sqlite3.Row
-        c = conn.cursor()
-        c.execute('''
-            SELECT s.* FROM snapshots s
-            INNER JOIN (
-                SELECT match_id, MAX(ts) AS max_ts
-                FROM snapshots
-                GROUP BY match_id
-            ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
-            ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
-        ''')
-        rows = [dict(r) for r in c.fetchall()]
-        conn.close()
-        return jsonify(rows)
-    except Exception as e:
-        print("API hata:", e)
-        return jsonify(LATEST_MATCHES if LATEST_MATCHES else [])
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+    c.execute('''
+        SELECT s.* FROM snapshots s
+        INNER JOIN (
+            SELECT match_id, MAX(ts) AS max_ts
+            FROM snapshots
+            GROUP BY match_id
+        ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
+        ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
+    ''')
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return jsonify(rows)
 
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
