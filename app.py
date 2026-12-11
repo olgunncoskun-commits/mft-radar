@@ -17,7 +17,7 @@ HEADERS = {
 }
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS snapshots (
@@ -169,7 +169,7 @@ def run_cycle():
     if not matches:
         return
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
     c = conn.cursor()
     now_ts = int(time.time())
 
@@ -272,7 +272,7 @@ def ping():
 
 @app.route("/api/matches")
 def api_matches():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
     c.execute('''
@@ -290,7 +290,7 @@ def api_matches():
 
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
     c.execute('''
