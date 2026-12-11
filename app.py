@@ -214,15 +214,36 @@ def run_cycle():
                 mom_delta_h = round(mom_comp_h * 0.30, 1)
                 mom_delta_a = round(mom_comp_a * 0.30, 1)
 
+            # V2: Son 8 dakikada gol olup olmadigini kontrol et
+            c.execute("""
+                SELECT home_score, away_score FROM snapshots
+                WHERE match_id = ? AND ts >= ?
+                ORDER BY ts ASC LIMIT 1
+            """, (m["id"], now_ts - 480))
+            past_score = c.fetchone()
+            recent_goal = False
+            if past_score and (past_score[0] != m["hs"] or past_score[1] != m["as"]):
+                recent_goal = True
+
             diff = abs(mft_h - mft_a)
             advantage = "YOK"
-            if mft_h - mft_a >= 8:
+            if recent_goal:
+                advantage = "GOL SONRASI"
+            elif mft_h - mft_a >= 8:
                 advantage = "EV SAHİBİ"
             elif mft_a - mft_h >= 8:
                 advantage = "DEPLASMAN"
 
+            # Taze baski kontrolu (Son 7-10 dk artis)
+            fresh_h = xg_delta_h + mom_delta_h
+            fresh_a = xg_delta_a + mom_delta_a
+            active_fresh = fresh_h if mft_h > mft_a else fresh_a
+
             rel = int(min(96, max(45, 52 + (diff * 1.4) + (max(xg_delta_h, xg_delta_a) * 0.8) + (8 if minute >= 65 else 0))))
-            signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and 20 <= minute <= 85) else 0
+            if recent_goal:
+                signal = 0
+            else:
+                signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and active_fresh >= 1.5 and 20 <= minute <= 85) else 0
 
         c.execute('''
             INSERT INTO snapshots (
