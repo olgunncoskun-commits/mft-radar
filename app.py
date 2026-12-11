@@ -8,6 +8,7 @@ from flask import Flask, render_template, jsonify
 
 app = Flask(__name__)
 DB_PATH = "mft_data.db"
+LATEST_MATCHES = []
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
@@ -271,6 +272,19 @@ def run_cycle():
 
     c.execute("DELETE FROM snapshots WHERE ts < ?", (now_ts - 10800,))
     conn.commit()
+    conn.row_factory = sqlite3.Row
+    c2 = conn.cursor()
+    c2.execute('''
+        SELECT s.* FROM snapshots s
+        INNER JOIN (
+            SELECT match_id, MAX(ts) AS max_ts
+            FROM snapshots
+            GROUP BY match_id
+        ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
+        ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
+    ''')
+    global LATEST_MATCHES
+    LATEST_MATCHES = [dict(r) for r in c2.fetchall()]
     conn.close()
 
 def background_worker():
@@ -294,21 +308,26 @@ def ping():
 
 @app.route("/api/matches")
 def api_matches():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False); conn.execute("PRAGMA journal_mode=WAL;"); conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.row_factory = sqlite3.Row
-    c = conn.cursor()
-    c.execute('''
-        SELECT s.* FROM snapshots s
-        INNER JOIN (
-            SELECT match_id, MAX(ts) AS max_ts
-            FROM snapshots
-            GROUP BY match_id
-        ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
-        ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
-    ''')
-    rows = [dict(r) for r in c.fetchall()]
-    conn.close()
-    return jsonify(rows)
+    if LATEST_MATCHES:
+        return jsonify(LATEST_MATCHES)
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        c = conn.cursor()
+        c.execute('''
+            SELECT s.* FROM snapshots s
+            INNER JOIN (
+                SELECT match_id, MAX(ts) AS max_ts
+                FROM snapshots
+                GROUP BY match_id
+            ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
+            ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
+        ''')
+        rows = [dict(r) for r in c.fetchall()]
+        conn.close()
+        return jsonify(rows)
+    except Exception:
+        return jsonify([])
 
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
