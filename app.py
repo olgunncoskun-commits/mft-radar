@@ -317,6 +317,34 @@ def api_matches():
     except Exception as e:
         return jsonify({"error": str(e)}), 200
 
+def get_real_goal_minutes(match_id):
+    try:
+        url = f"https://global.flashscore.ninja/2/x/feed/df_sui_1_{match_id}"
+        r = requests.get(url, headers=HEADERS, timeout=6)
+        if r.status_code != 200 or not r.text:
+            return []
+        goals = []
+        blocks = r.text.split("~III÷")
+        h_cnt, a_cnt = 0, 0
+        for b in blocks[1:]:
+            fields = {}
+            for item in b.split("¬"):
+                if "÷" in item:
+                    k, v = item.split("÷", 1)
+                    fields[k] = v
+            if fields.get("IK") == "Goal":
+                minute = fields.get("IB", "?")
+                side = fields.get("IA", "")
+                if side == "1":
+                    h_cnt += 1
+                    goals.append(f"⚽ {minute}' Ev ({h_cnt}-{a_cnt})")
+                elif side == "2":
+                    a_cnt += 1
+                    goals.append(f"⚽ {minute}' Dep ({h_cnt}-{a_cnt})")
+        return goals
+    except Exception:
+        return []
+
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
     try:
@@ -348,7 +376,9 @@ def api_history(match_id):
             prev_h, prev_a = h, a
 
         conn.close()
-        return jsonify({"history": all_rows[-30:], "goals": goals})
+        real_goals = get_real_goal_minutes(match_id)
+        final_goals = real_goals if real_goals else goals
+        return jsonify({"history": all_rows[-30:], "goals": final_goals})
     except Exception:
         return jsonify([])
 
