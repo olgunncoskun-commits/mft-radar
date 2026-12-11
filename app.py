@@ -310,10 +310,23 @@ def ping():
 
 @app.route("/api/debug")
 def api_debug():
-    return jsonify({
-        "cached_matches": len(LATEST_MATCHES),
-        "sample": LATEST_MATCHES[0] if LATEST_MATCHES else None
-    })
+    try:
+        r = requests.get("https://global.flashscore.ninja/2/x/feed/f_1_0_3_en_1", headers=HEADERS, timeout=10)
+        parsed = parse_fs_feed(r.text) if r.status_code == 200 else []
+        conn = sqlite3.connect(DB_PATH, timeout=10.0)
+        c = conn.cursor()
+        c.execute("SELECT COUNT(*) FROM snapshots")
+        db_count = c.fetchone()[0]
+        conn.close()
+        return jsonify({
+            "cached_matches": len(LATEST_MATCHES),
+            "db_rows": db_count,
+            "fs_status": r.status_code,
+            "fs_live_parsed": len(parsed),
+            "sample_parsed": parsed[0] if parsed else None
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)})
 
 @app.route("/api/matches")
 def api_matches():
