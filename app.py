@@ -266,6 +266,7 @@ def run_cycle():
             st["box_h"], st["box_a"], st["cor_h"], st["cor_a"],
             st["da_h"], st["da_a"]
         ))
+        conn.commit()
         time.sleep(0.08)
 
     c.execute("DELETE FROM snapshots WHERE ts < ?", (now_ts - 10800,))
