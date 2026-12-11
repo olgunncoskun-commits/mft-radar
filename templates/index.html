@@ -217,7 +217,14 @@ function renderList() {
     list.innerHTML = `<div style="text-align:center;color:#64748b;padding:40px 10px;font-size:13px;">${currentFilter === 'sig' ? '20\'-85\' aralığında eşiği geçen sinyal yok. Tüm Canlı Maçlar sekmesinden anlık MFT skorlarını izleyebilirsin.' : 'Canlı maç verisi bekleniyor...'}</div>`;
     return;
   }
-  list.innerHTML = filtered.map(m => `
+  list.innerHTML = filtered.map(m => {
+    let roleIcon = '';
+    if (m.advantage === 'EV SAHİBİ') {
+      roleIcon = m.home_score < m.away_score ? '🎯 ' : (m.home_score === m.away_score ? '⚖️ ' : '🛡️ ');
+    } else if (m.advantage === 'DEPLASMAN') {
+      roleIcon = m.away_score < m.home_score ? '🎯 ' : (m.away_score === m.home_score ? '⚖️ ' : '🛡️ ');
+    }
+    return `
     <div class="card ${m.signal === 1 ? 'signal-card' : ''}" onclick='openDetail(${JSON.stringify(m).replace(/'/g, "&#39;")})'>
       <div class="card-top">
         <span>${m.league}</span>
@@ -230,10 +237,10 @@ function renderList() {
       </div>
       <div class="metrics-row">
         <span>MFT: <b style="color:#10b981;">${Math.round(m.mft_h)}</b>-<b style="color:#f59e0b;">${Math.round(m.mft_a)}</b> (Top:<b>${Math.round(m.mft_total)}</b>) <span style="color:#38bdf8;font-size:11px;margin-left:4px;">🔥+${Math.max(0, ((m.mft_h > m.mft_a ? (m.xg_delta_h + m.mom_delta_h) : (m.xg_delta_a + m.mom_delta_a)) || 0)).toFixed(1)}</span></span>
-        <span>${m.advantage !== 'YOK' && m.advantage !== 'VERİ YOK' ? `<span class="adv-tag">${m.advantage} %${m.reliability}</span>` : `<span style="color:#64748b;">Güven: %${m.reliability}</span>`}</span>
+        <span>${m.advantage !== 'YOK' && m.advantage !== 'VERİ YOK' ? `<span class="adv-tag">${roleIcon}${m.advantage} %${m.reliability}</span>` : `<span style="color:#64748b;">Güven: %${m.reliability}</span>`}</span>
       </div>
-    </div>
-  `).join('');
+    </div>`;
+  }).join('');
 }
 
 function statBarHtml(label, h, a, suffix = '') {
