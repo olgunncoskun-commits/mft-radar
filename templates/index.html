@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0b131e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>MFT Radar</title>
+  <link rel="manifest" href="/static/manifest.json">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -71,11 +72,12 @@
 <div class="header">
   <h1>MFT RADAR</h1>
   <div class="header-right">
-    <button class="sound-btn" id="sound-btn" onclick="toggleSound()">🔇 Ses Kapalı</button>
+    <button class="sound-btn on" id="sound-btn" onclick="toggleSound()">🔔 Bildirim Aktif</button>
     <span class="badge-live" id="count-badge">Yükleniyor...</span>
   </div>
 </div>
 
+<div id="live-toast" style="display:none;background:#dc2626;color:#fff;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;"></div>
 <div class="tabs">
   <div class="tab active" id="tab-sig" onclick="setFilter('sig')">⚡ Gol Sinyalleri (20'-85')</div>
   <div class="tab" id="tab-all" onclick="setFilter('all')">📊 Tüm Canlı Maçlar</div>
@@ -201,9 +203,46 @@
 <script>
 let allMatches = [];
 let currentFilter = 'sig';
+let swReg = null;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/static/sw.js').then(r => { swReg = r; }).catch(() => {});
+}
+
+function requestAllPerms() {
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+}
+
+window.addEventListener('load', requestAllPerms);
+document.addEventListener('touchstart', requestAllPerms, { once: true });
+document.addEventListener('click', requestAllPerms, { once: true });
+
+function sendPhoneNotification(title, body) {
+  const toast = document.getElementById('live-toast');
+  if (toast) {
+    toast.innerText = title + ' ' + body;
+    toast.style.display = 'block';
+    setTimeout(() => { toast.style.display = 'none'; }, 12000);
+  }
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    if (swReg && swReg.showNotification) {
+      swReg.showNotification(title, {
+        body: body,
+        vibrate: [400, 150, 400, 150, 400],
+        tag: 'mft-gol-baski',
+        renotify: true
+      });
+    } else {
+      new Notification(title, { body: body });
+    }
+  } catch (e) {}
+}
+
 let chartInstance = null;
 let xgChartInstance = null;
-let soundEnabled = false;
+let soundEnabled = true;
 let alertedIds = new Set();
 let hpAlertedIds = new Set();
 
@@ -287,11 +326,10 @@ async function fetchMatches() {
     });
     if (newHpMatch) {
       if (soundEnabled) playHighPressureAlarm();
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('🔥 YÜKSEK GOL BASKISI!', {
-          body: `${newHpMatch.home_team} ${newHpMatch.home_score}-${newHpMatch.away_score} ${newHpMatch.away_team} (${newHpMatch.minute}') - ${newHpMatch.hp_side} yoğun baskı!`
-        });
-      }
+      sendPhoneNotification(
+        '🔥 YÜKSEK GOL BASKISI!',
+        `${newHpMatch.home_team} ${newHpMatch.home_score}-${newHpMatch.away_score} ${newHpMatch.away_team} (${newHpMatch.minute}') - ${newHpMatch.hp_side} baskıda!`
+      );
     } else if (hasNew && soundEnabled) {
       playBeep();
     }

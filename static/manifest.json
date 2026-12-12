@@ -1,0 +1,8 @@
+{
+  "name": "MFT Radar",
+  "short_name": "MFT Radar",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b131e",
+  "theme_color": "#0b131e"
+}
