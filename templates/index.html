@@ -55,6 +55,15 @@
     .stat-labels { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; font-weight: 600; }
     .stat-labels span:nth-child(2) { color: #94a3b8; font-weight: 500; font-size: 11px; }
     canvas { max-height: 150px; }
+    .card.hp-card { border-color: #ef4444; background: linear-gradient(145deg, #26131c, #131c2b); box-shadow: 0 0 12px rgba(239,68,68,0.22); }
+    .hp-banner { background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 8px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .sub-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .sub-tab { flex: 1; text-align: center; padding: 8px; background: #132033; border: 1px solid #1e2d42; border-radius: 10px; font-size: 12px; font-weight: 700; color: #94a3b8; cursor: pointer; }
+    .sub-tab.active { background: #1d3554; color: #38bdf8; border-color: #38bdf8; }
+    .xg-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .xg-pill { background: #162438; border: 1px solid #22354f; border-radius: 10px; padding: 8px 10px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }
+    .ng-tag { background: rgba(245, 158, 11, 0.2); color: #fbbf24; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; }
+    .min-tag { background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; margin-left: 6px; }
   </style>
 </head>
 <body>
@@ -85,6 +94,43 @@
     <span id="d-away" style="flex:1; text-align:right;">Deplasman</span>
   </div>
 
+  <div class="sub-tabs">
+    <div class="sub-tab active" id="st-mft" onclick="switchSubTab('mft')">📊 MFT Skoru & İstatistik</div>
+    <div class="sub-tab" id="st-xg" onclick="switchSubTab('xg')">🎯 xG & Sonraki Gol Analizi</div>
+  </div>
+
+  <div id="view-xg" style="display:none;">
+    <div class="box">
+      <div class="box-title"><span>Toplam & Yarı Bazlı xG</span></div>
+      <div id="xg-halves-bars"></div>
+    </div>
+
+    <div class="box">
+      <div class="box-title"><span><span class="min-tag" style="margin-left:0;">15 dk</span> Döngüsel xG & <span class="min-tag">10 dk</span> Delta xG</span></div>
+      <div id="xg-cyc15-bar"></div>
+      <div class="xg-split">
+        <div class="xg-pill"><span style="color:#94a3b8;">E (10dk):</span><span style="color:#10b981;" id="x-d10-h">↗ 0.00</span></div>
+        <div class="xg-pill"><span style="color:#94a3b8;">D (10dk):</span><span style="color:#ef4444;" id="x-d10-a">↗ 0.00</span></div>
+      </div>
+    </div>
+
+    <div class="box" style="border-color:#f59e0b;">
+      <div class="box-title"><span><span class="ng-tag">SONRAKİ GOL</span> <span class="min-tag" id="x-ng-min">0 dk</span> Döngüsel xG</span></div>
+      <div id="xg-ng-bar"></div>
+      <div style="font-size:11px; color:#38bdf8; font-weight:700; margin:10px 0 6px;">5 dk Delta xG (Anlık Baskı)</div>
+      <div class="xg-split" style="margin-top:0;">
+        <div class="xg-pill"><span style="color:#94a3b8;">E (5dk):</span><span style="color:#10b981;" id="x-d5-h">↗ 0.00</span></div>
+        <div class="xg-pill"><span style="color:#94a3b8;">D (5dk):</span><span style="color:#ef4444;" id="x-d5-a">↗ 0.00</span></div>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-title"><span>xG Zaman Çizelgesi (Basamaklı)</span></div>
+      <canvas id="xgStepChart"></canvas>
+    </div>
+  </div>
+
+  <div id="view-mft">
   <div class="box">
     <div class="box-title"><span>MFT Skor Özeti</span></div>
     <div class="rings">
@@ -149,21 +195,49 @@
     <div class="box-title"><span>MFT Zaman Çizelgesi</span></div>
     <canvas id="mftChart"></canvas>
   </div>
+  </div>
 </div>
 
 <script>
 let allMatches = [];
 let currentFilter = 'sig';
 let chartInstance = null;
+let xgChartInstance = null;
 let soundEnabled = false;
 let alertedIds = new Set();
+let hpAlertedIds = new Set();
+
+function switchSubTab(t) {
+  document.getElementById('st-mft').classList.toggle('active', t === 'mft');
+  document.getElementById('st-xg').classList.toggle('active', t === 'xg');
+  document.getElementById('view-mft').style.display = t === 'mft' ? 'block' : 'none';
+  document.getElementById('view-xg').style.display = t === 'xg' ? 'block' : 'none';
+}
+
+function playHighPressureAlarm() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [987, 1318, 1567].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.14);
+      gain.gain.setValueAtTime(0.22, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.3);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.3);
+    });
+  } catch (e) {}
+}
 
 function toggleSound() {
   soundEnabled = !soundEnabled;
   const btn = document.getElementById('sound-btn');
   btn.innerText = soundEnabled ? '🔔 Ses Açık' : '🔇 Ses Kapalı';
   btn.classList.toggle('on', soundEnabled);
-  if (soundEnabled) playBeep();
+  if (soundEnabled) { playBeep(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }
 }
 
 function playBeep() {
@@ -204,7 +278,23 @@ async function fetchMatches() {
         hasNew = true;
       }
     });
-    if (hasNew && soundEnabled) playBeep();
+    let newHpMatch = null;
+    allMatches.forEach(m => {
+      if (m.high_pressure === 1 && !hpAlertedIds.has(m.match_id)) {
+        hpAlertedIds.add(m.match_id);
+        newHpMatch = m;
+      }
+    });
+    if (newHpMatch) {
+      if (soundEnabled) playHighPressureAlarm();
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('🔥 YÜKSEK GOL BASKISI!', {
+          body: `${newHpMatch.home_team} ${newHpMatch.home_score}-${newHpMatch.away_score} ${newHpMatch.away_team} (${newHpMatch.minute}') - ${newHpMatch.hp_side} yoğun baskı!`
+        });
+      }
+    } else if (hasNew && soundEnabled) {
+      playBeep();
+    }
 
     renderList();
   } catch (e) {}
@@ -218,7 +308,8 @@ function renderList() {
     return;
   }
   list.innerHTML = filtered.map(m => `
-    <div class="card ${m.signal === 1 ? 'signal-card' : ''}" onclick='openDetail(${JSON.stringify(m).replace(/'/g, "&#39;")})'>
+    <div class="card ${m.high_pressure === 1 ? 'hp-card' : (m.signal === 1 ? 'signal-card' : '')}" onclick='openDetail(${JSON.stringify(m).replace(/'/g, "&#39;")})'>
+      ${m.high_pressure === 1 ? `<div class="hp-banner"><span>🔥 YÜKSEK GOL BASKISI (${m.hp_side})</span><span>10dk xG: +${(m.hp_side === 'EV SAHİBİ' ? m.d10_h : m.d10_a).toFixed(2)}</span></div>` : ''}
       <div class="card-top">
         <span>${m.league}</span>
         <span class="min-pill">${m.minute}'</span>
@@ -321,6 +412,43 @@ async function openDetail(m) {
       datasets: [
         { label: 'Ev Sahibi', data: dataH, borderColor: '#10b981', tension: 0.3, pointRadius: 2 },
         { label: 'Deplasman', data: dataA, borderColor: '#f59e0b', tension: 0.3, pointRadius: 2 }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#94a3b8', font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { color: '#64748b' }, grid: { color: '#1e2d42' } },
+        y: { ticks: { color: '#64748b' }, grid: { color: '#1e2d42' } }
+      }
+    }
+  // xG & Sonraki Gol Sekmesi Verileri
+  document.getElementById('xg-halves-bars').innerHTML =
+    statBarHtml('Toplam xG', (m.raw_xg_h || 0).toFixed(2), (m.raw_xg_a || 0).toFixed(2)) +
+    statBarHtml('1. Yarı xG', (m.h1_xg_h || 0).toFixed(2), (m.h1_xg_a || 0).toFixed(2)) +
+    statBarHtml('2. Yarı xG', (m.h2_xg_h || 0).toFixed(2), (m.h2_xg_a || 0).toFixed(2));
+
+  document.getElementById('xg-cyc15-bar').innerHTML =
+    statBarHtml('15 dk Döngüsel xG', (m.cyc15_h || 0).toFixed(2), (m.cyc15_a || 0).toFixed(2));
+  document.getElementById('x-d10-h').innerText = '↗ ' + (m.d10_h || 0).toFixed(2);
+  document.getElementById('x-d10-a').innerText = '↗ ' + (m.d10_a || 0).toFixed(2);
+
+  document.getElementById('x-ng-min').innerText = (m.ng_mins || 0) + ' dk';
+  document.getElementById('xg-ng-bar').innerHTML =
+    statBarHtml('Son Golden Sonraki xG', (m.ng_xg_h || 0).toFixed(2), (m.ng_xg_a || 0).toFixed(2));
+  document.getElementById('x-d5-h').innerText = '↗ ' + (m.d5_h || 0).toFixed(2);
+  document.getElementById('x-d5-a').innerText = '↗ ' + (m.d5_a || 0).toFixed(2);
+
+  const xgTl = m.xg_timeline || [];
+  if (xgChartInstance) xgChartInstance.destroy();
+  const xgCtx = document.getElementById('xgStepChart').getContext('2d');
+  xgChartInstance = new Chart(xgCtx, {
+    type: 'line',
+    data: {
+      labels: xgTl.map(x => x.m + "'"),
+      datasets: [
+        { label: 'Ev xG', data: xgTl.map(x => x.h), borderColor: '#10b981', stepped: true, pointRadius: 1 },
+        { label: 'Dep xG', data: xgTl.map(x => x.a), borderColor: '#ef4444', stepped: true, pointRadius: 1 }
       ]
     },
     options: {

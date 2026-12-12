@@ -271,6 +271,121 @@ def index():
 def ping():
     return "OK", 200
 
+def compute_xg_analytics(c, match_id, cur_row):
+    try:
+        c.execute("""
+            SELECT ts, minute, home_score, away_score, raw_xg_h, raw_xg_a, mom_h, mom_a
+            FROM snapshots
+            WHERE match_id = ?
+            ORDER BY ts ASC
+        """, (match_id,))
+        rows = c.fetchall()
+    except Exception:
+        rows = []
+
+    now_ts = cur_row.get("ts", int(time.time()))
+    cur_min = cur_row.get("minute", 0)
+    tot_h = float(cur_row.get("raw_xg_h") or 0.0)
+    tot_a = float(cur_row.get("raw_xg_a") or 0.0)
+    cur_hs = int(cur_row.get("home_score") or 0)
+    cur_as = int(cur_row.get("away_score") or 0)
+
+    if not rows:
+        return {
+            "h1_xg_h": tot_h, "h1_xg_a": tot_a, "h2_xg_h": 0.0, "h2_xg_a": 0.0,
+            "cyc15_h": 0.0, "cyc15_a": 0.0, "d10_h": 0.0, "d10_a": 0.0,
+            "ng_mins": cur_min, "ng_xg_h": tot_h, "ng_xg_a": tot_a,
+            "d5_h": 0.0, "d5_a": 0.0, "high_pressure": 0, "hp_side": "",
+            "xg_timeline": [{"m": cur_min, "h": round(tot_h, 2), "a": round(tot_a, 2)}]
+        }
+
+    # 1. Yari / 2. Yari xG ayrimi
+    ht_h, ht_a = tot_h, tot_a
+    if cur_min > 45:
+        for r in rows:
+            if r[1] >= 45:
+                ht_h = float(r[4] or 0.0)
+                ht_a = float(r[5] or 0.0)
+                break
+    h1_xg_h = round(ht_h, 2)
+    h1_xg_a = round(ht_a, 2)
+    h2_xg_h = round(max(0.0, tot_h - ht_h), 2) if cur_min > 45 else 0.0
+    h2_xg_a = round(max(0.0, tot_a - ht_a), 2) if cur_min > 45 else 0.0
+
+    def get_delta(sec_back):
+        target_ts = now_ts - sec_back
+        base = rows[0]
+        for r in rows:
+            if r[0] <= target_ts:
+                base = r
+            else:
+                break
+        if now_ts - rows[0][0] < 45:
+            return 0.0, 0.0, 0.0, 0.0
+        dx_h = max(0.0, tot_h - float(base[4] or 0.0))
+        dx_a = max(0.0, tot_a - float(base[5] or 0.0))
+        dm_h = max(0.0, float(cur_row.get("mom_h") or 0.0) - float(base[6] or 0.0))
+        dm_a = max(0.0, float(cur_row.get("mom_a") or 0.0) - float(base[7] or 0.0))
+        return round(dx_h, 2), round(dx_a, 2), round(dm_h, 1), round(dm_a, 1)
+
+    cyc15_h, cyc15_a, _, _ = get_delta(900)
+    d10_h, d10_a, dm10_h, dm10_a = get_delta(600)
+    d5_h, d5_a, dm5_h, dm5_a = get_delta(300)
+
+    # Sonraki Gol (Son golden sonraki pencere)
+    last_goal_row = None
+    for r in rows:
+        if int(r[2] or 0) == cur_hs and int(r[3] or 0) == cur_as:
+            last_goal_row = r
+            break
+
+    if last_goal_row and (cur_hs > 0 or cur_as > 0):
+        ng_mins = max(0, cur_min - int(last_goal_row[1] or 0))
+        ng_xg_h = round(max(0.0, tot_h - float(last_goal_row[4] or 0.0)), 2)
+        ng_xg_a = round(max(0.0, tot_a - float(last_goal_row[5] or 0.0)), 2)
+    else:
+        ng_mins = cur_min
+        ng_xg_h = round(tot_h, 2)
+        ng_xg_a = round(tot_a, 2)
+
+    # 5dk Delta Sonraki Gol penceresini asmasin
+    d5_h = min(d5_h, ng_xg_h)
+    d5_a = min(d5_a, ng_xg_a)
+
+    # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti
+    high_pressure = 0
+    hp_side = ""
+    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 3)
+    if 20 <= cur_min <= 87 and cooldown_ok:
+        h_surge = (d10_h >= 0.25 or d5_h >= 0.16) and (dm10_h >= 2.5 or dm5_h >= 1.5)
+        a_surge = (d10_a >= 0.25 or d5_a >= 0.16) and (dm10_a >= 2.5 or dm5_a >= 1.5)
+        if h_surge and d10_h >= d10_a:
+            high_pressure = 1
+            hp_side = "EV SAHİBİ"
+        elif a_surge:
+            high_pressure = 1
+            hp_side = "DEPLASMAN"
+
+    # Basamakli xG Zaman Cizelgesi
+    timeline = []
+    seen_min = set()
+    for r in rows[-40:]:
+        m_val = int(r[1] or 0)
+        if m_val not in seen_min:
+            seen_min.add(m_val)
+            timeline.append({"m": m_val, "h": round(float(r[4] or 0.0), 2), "a": round(float(r[5] or 0.0), 2)})
+
+    return {
+        "h1_xg_h": h1_xg_h, "h1_xg_a": h1_xg_a,
+        "h2_xg_h": h2_xg_h, "h2_xg_a": h2_xg_a,
+        "cyc15_h": cyc15_h, "cyc15_a": cyc15_a,
+        "d10_h": d10_h, "d10_a": d10_a,
+        "ng_mins": ng_mins, "ng_xg_h": ng_xg_h, "ng_xg_a": ng_xg_a,
+        "d5_h": d5_h, "d5_a": d5_a,
+        "high_pressure": high_pressure, "hp_side": hp_side,
+        "xg_timeline": timeline
+    }
+
 @app.route("/api/matches")
 def api_matches():
     try:
@@ -290,7 +405,12 @@ def api_matches():
             ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
             ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
         """, (cutoff_ts,))
-        rows = [dict(r) for r in c.fetchall()]
+        rows = []
+        for r in c.fetchall():
+            d = dict(r)
+            d.update(compute_xg_analytics(c, d["match_id"], d))
+            rows.append(d)
+        rows.sort(key=lambda x: (x.get("high_pressure", 0), x.get("signal", 0), x.get("reliability", 0), x.get("mft_total", 0)), reverse=True)
         conn.close()
         return jsonify(rows)
     except Exception as e:
