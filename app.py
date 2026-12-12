@@ -269,6 +269,14 @@ def add_no_cache(response):
     response.headers["Pragma"] = "no-cache"
     return response
 
+@app.route("/sw.js")
+def service_worker():
+    from flask import send_from_directory, make_response
+    resp = make_response(send_from_directory("static", "sw.js"))
+    resp.headers["Content-Type"] = "application/javascript"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
 @app.route("/")
 def index():
     return render_template("index.html")
