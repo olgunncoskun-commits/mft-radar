@@ -366,17 +366,27 @@ def compute_xg_analytics(c, match_id, cur_row):
     d5_h = min(d5_h, ng_xg_h)
     d5_a = min(d5_a, ng_xg_a)
 
-    # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti
+    # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti (Shutli MFT + xG + Momentum hibrit esik)
     high_pressure = 0
     hp_side = ""
-    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 3)
-    if 20 <= cur_min <= 87 and cooldown_ok:
-        h_surge = (d10_h >= 0.25 or d5_h >= 0.16) and (dm10_h >= 2.5 or dm5_h >= 1.5)
-        a_surge = (d10_a >= 0.25 or d5_a >= 0.16) and (dm10_a >= 2.5 or dm5_a >= 1.5)
-        if h_surge and d10_h >= d10_a:
+    mft_h = float(cur_row.get("mft_h") or 0.0)
+    mft_a = float(cur_row.get("mft_a") or 0.0)
+    mft_tot = float(cur_row.get("mft_total") or 0.0)
+    rel = int(cur_row.get("reliability") or 0)
+    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
+
+    if 20 <= cur_min <= 88 and cooldown_ok:
+        # 1. Kural: Net xG sicramasi (10dk >= 0.25 veya 5dk >= 0.15)
+        h_xg_surge = (d10_h >= 0.25 or d5_h >= 0.15)
+        a_xg_surge = (d10_a >= 0.25 or d5_a >= 0.15)
+        # 2. Kural: Yuksek MFT + Guvenilirlik + Momentum ivmesi (xG gec gelen ligler dahil)
+        h_mft_surge = (mft_tot >= 85 and rel >= 88 and mft_h > mft_a and dm10_h >= 2.0)
+        a_mft_surge = (mft_tot >= 85 and rel >= 88 and mft_a > mft_h and dm10_a >= 2.0)
+
+        if (h_xg_surge or h_mft_surge) and (d10_h >= d10_a or mft_h >= mft_a):
             high_pressure = 1
             hp_side = "EV SAHİBİ"
-        elif a_surge:
+        elif (a_xg_surge or a_mft_surge):
             high_pressure = 1
             hp_side = "DEPLASMAN"
 
