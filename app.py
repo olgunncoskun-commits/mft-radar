@@ -375,13 +375,13 @@ def compute_xg_analytics(c, match_id, cur_row):
     rel = int(cur_row.get("reliability") or 0)
     cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
 
-    if 20 <= cur_min <= 88 and cooldown_ok:
-        # 1. Kural: Net xG sicramasi (10dk >= 0.25 veya 5dk >= 0.15)
-        h_xg_surge = (d10_h >= 0.25 or d5_h >= 0.15)
-        a_xg_surge = (d10_a >= 0.25 or d5_a >= 0.15)
-        # 2. Kural: Yuksek MFT + Guvenilirlik + Momentum ivmesi (xG gec gelen ligler dahil)
-        h_mft_surge = (mft_tot >= 85 and rel >= 88 and mft_h > mft_a and dm10_h >= 2.0)
-        a_mft_surge = (mft_tot >= 85 and rel >= 88 and mft_a > mft_h and dm10_a >= 2.0)
+    if 18 <= cur_min <= 88 and cooldown_ok:
+        # 1. Kural: Net xG sicramasi (10dk >= 0.20 veya 5dk >= 0.12)
+        h_xg_surge = (d10_h >= 0.20 or d5_h >= 0.12)
+        a_xg_surge = (d10_a >= 0.20 or d5_a >= 0.12)
+        # 2. Kural: Yuksek MFT + Guvenilirlik (Juve Stabia 89 / %96 gibi maclari aninda yakalar)
+        h_mft_surge = (mft_tot >= 84 and rel >= 85 and mft_h > mft_a)
+        a_mft_surge = (mft_tot >= 84 and rel >= 85 and mft_a > mft_h)
 
         if (h_xg_surge or h_mft_surge) and (d10_h >= d10_a or mft_h >= mft_a):
             high_pressure = 1

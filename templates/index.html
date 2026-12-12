@@ -371,8 +371,15 @@ async function fetchMatches() {
         '🔥 YÜKSEK GOL BASKISI!',
         `${newHpMatch.home_team} ${newHpMatch.home_score}-${newHpMatch.away_score} ${newHpMatch.away_team} (${newHpMatch.minute}') - ${newHpMatch.hp_side}`
       );
-    } else if (hasNew && soundEnabled) {
-      playBeep();
+    } else if (hasNew) {
+      if (soundEnabled) playBeep();
+      const sMatch = sigMatches[0];
+      if (sMatch) {
+        sendPhoneNotification(
+          '⚡ YENİ GOL SİNYALİ!',
+          `${sMatch.home_team} ${sMatch.home_score}-${sMatch.away_score} ${sMatch.away_team} (${sMatch.minute}') - %${sMatch.reliability}`
+        );
+      }
     }
 
     renderList();
