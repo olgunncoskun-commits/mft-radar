@@ -400,7 +400,7 @@ def compute_xg_analytics(c, match_id, cur_row):
     d5_a = min(d5_a, ng_xg_a)
 
     # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti (Shutli MFT + xG + Momentum hibrit esik)
-    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (V4.3 DENGELI KALITE + SHUTLI MFT DIKEY SICRAMA) ---
+    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (V4.4 SHUTLI SG xG PATLAMASI + KALICI TEMPO) ---
     high_pressure = 0
     hp_side = ""
     signal_window = ""
@@ -442,6 +442,10 @@ def compute_xg_analytics(c, match_id, cur_row):
     d10_act_h = (tot_s_h - b10_s_h) + (box_h - b10_box_h) + (cor_h - b10_cor_h) if has_b10 else 0
     d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a) if has_b10 else 0
 
+    # 5dk Delta xG kontrolu (varsa d5_h / d5_a kullan)
+    d5_xg_h = float(cur_row.get("d5_h") or 0.0)
+    d5_xg_a = float(cur_row.get("d5_a") or 0.0)
+
     # 2. Shutli Tarzi MFT Egri Kirilmasi & Dikey Sicrama Analizi
     prev_snap = dict(snaps[-2]) if ('snaps' in locals() and len(snaps) >= 2) else None
     mft_slope = 0.0
@@ -449,45 +453,50 @@ def compute_xg_analytics(c, match_id, cur_row):
     if prev_snap:
         p_mft = float(prev_snap.get("mft_total") or 0.0)
         mft_slope = round(mft_tot - p_mft, 1)
-        prev_ok = (p_mft >= 72) or (mft_slope >= 3.0)
+        prev_ok = (p_mft >= 70) or (mft_slope >= 2.5)
 
-    # Shutli Dikey Kirilma: MFT Toplam >= 92 (veya Ort >= 46) ve egri +5 puan veya daha fazla yukari kirdiysa
-    mft_breakout = (mft_tot >= 92 or mft_avg >= 46.0) and (mft_slope >= 5.0) and (rel >= 82)
+    # Shutli Dikey Kirilma (MFT >= 90 ve egri +5 puan yukari kirdiysa)
+    mft_breakout = (mft_tot >= 90 or mft_avg >= 45.0) and (mft_slope >= 5.0) and (rel >= 80)
+
+    # Shutli "Sonraki Gol (SG) Kisa Pencere Patlamasi":
+    # Genel tempo orta/dusuk (0.40+) olsa bile MFT >= 78, Guven >= %80 ve son 5-10 dk'da tek taraf >= +0.12 xG urettiyse
+    sg_burst_h = (mft_tot >= 78 and rel >= 80 and mft_h >= 44 and total_pace >= 0.40) and (d5_xg_h >= 0.12 or d10_h >= 0.13)
+    sg_burst_a = (mft_tot >= 78 and rel >= 80 and mft_a >= 44 and total_pace >= 0.40) and (d5_xg_a >= 0.12 or d10_a >= 0.13)
 
     h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
 
-    # DENGELI KALITE ESIGI VEYA SHUTLI DIKEY KIRILMA
-    base_quality = ((mft_tot >= 78 and rel >= 83 and total_pace >= 0.48 and prev_ok) or mft_breakout)
+    # DENGELI KALITE ESIGI (%80 Guvenilirlik + 0.45 Tempo) VEYA SHUTLI DIKEY KIRILMA VEYA SG KISA PENCERE PATLAMASI
+    base_quality = ((mft_tot >= 78 and rel >= 80 and total_pace >= 0.45 and prev_ok) or mft_breakout or sg_burst_h or sg_burst_a)
 
     surge_h = (mft_h >= 42) and (
-        (d10_h >= 0.14 or d10_act_h >= 2 or mft_slope >= 2.0) or (mft_tot >= 88 and pace_h >= 0.30) or mft_breakout
+        (d10_h >= 0.13 or d5_xg_h >= 0.12 or d10_act_h >= 2 or mft_slope >= 2.0) or (mft_tot >= 86 and pace_h >= 0.28) or mft_breakout
     )
     surge_a = (mft_a >= 42) and (
-        (d10_a >= 0.14 or d10_act_a >= 2 or mft_slope >= 2.0) or (mft_tot >= 88 and pace_a >= 0.30) or mft_breakout
+        (d10_a >= 0.13 or d5_xg_a >= 0.12 or d10_act_a >= 2 or mft_slope >= 2.0) or (mft_tot >= 86 and pace_a >= 0.28) or mft_breakout
     )
 
     cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
 
     # 1. PENCERE: ILK YARI GOL SINYALI (18' - 43')
     if 18 <= cur_min <= 43 and cooldown_ok and base_quality:
-        if surge_h and (mft_h >= mft_a or pace_h > pace_a):
+        if (surge_h or sg_burst_h) and (mft_h >= mft_a or pace_h > pace_a):
             high_pressure = 1
             signal_window = "1Y GOL"
             hp_side = "1Y • EV SAHİBİ"
-        elif surge_a:
+        elif (surge_a or sg_burst_a):
             high_pressure = 1
             signal_window = "1Y GOL"
             hp_side = "1Y • DEPLASMAN"
 
     # 2. PENCERE: IKINCI YARI GOL SINYALI (55' - 86' ARASI HERHANGI BIR DK)
     elif 55 <= cur_min <= 86 and cooldown_ok and base_quality:
-        h2_active = (h2_xg_sum >= 0.20) or ((d10_act_h + d10_act_a) >= 2) or (mft_tot >= 86 and total_pace >= 0.55) or mft_breakout
+        h2_active = (h2_xg_sum >= 0.18) or ((d10_act_h + d10_act_a) >= 2) or (mft_tot >= 85 and total_pace >= 0.50) or mft_breakout or sg_burst_h or sg_burst_a
         if h2_active:
-            if surge_h and (mft_h >= mft_a or pace_h > pace_a):
+            if (surge_h or sg_burst_h) and (mft_h >= mft_a or pace_h > pace_a):
                 high_pressure = 1
                 signal_window = "2Y GOL"
                 hp_side = "2Y • EV SAHİBİ"
-            elif surge_a:
+            elif (surge_a or sg_burst_a):
                 high_pressure = 1
                 signal_window = "2Y GOL"
                 hp_side = "2Y • DEPLASMAN"
