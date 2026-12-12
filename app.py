@@ -411,6 +411,113 @@ def compute_xg_analytics(c, match_id, cur_row):
     }
 
 
+
+# --- SINYAL BASARI TAKIP MOTORU ---
+def ensure_signal_table(conn):
+    c = conn.cursor()
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS signal_tracker (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            match_id TEXT,
+            league TEXT,
+            home_team TEXT,
+            away_team TEXT,
+            sig_min INTEGER,
+            sig_score TEXT,
+            sig_tot_goals INTEGER,
+            hp_side TEXT,
+            status TEXT DEFAULT 'ACTIVE',
+            goal_min INTEGER,
+            goal_score TEXT,
+            created_ts INTEGER,
+            day_str TEXT
+        )
+    """)
+    conn.commit()
+
+def update_signal_tracker(conn, rows):
+    ensure_signal_table(conn)
+    c = conn.cursor()
+    now_ts = int(time.time())
+    day_str = time.strftime("%Y-%m-%d", time.localtime(now_ts + 3 * 3600))
+
+    # 1. Yeni sinyalleri kaydet (ayni mac icin son 15 dk icinde aktif sinyal yoksa)
+    for m in rows:
+        if m.get("high_pressure") == 1 or m.get("signal") == 1:
+            mid = str(m.get("match_id"))
+            cur_min = int(m.get("minute") or 0)
+            hs = int(m.get("home_score") or 0)
+            as_ = int(m.get("away_score") or 0)
+            tot_g = hs + as_
+            c.execute("SELECT id, sig_min, status FROM signal_tracker WHERE match_id=? ORDER BY id DESC LIMIT 1", (mid,))
+            prev = c.fetchone()
+            if not prev or (prev[2] != 'ACTIVE' and cur_min - int(prev[1] or 0) >= 15):
+                side = m.get("hp_side") or m.get("advantage") or "BASKI"
+                c.execute("""
+                    INSERT INTO signal_tracker (match_id, league, home_team, away_team, sig_min, sig_score, sig_tot_goals, hp_side, status, created_ts, day_str)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                """, (mid, m.get("league", ""), m.get("home_team", ""), m.get("away_team", ""), cur_min, f"{hs}-{as_}", tot_g, side, now_ts, day_str))
+
+    # 2. Aktif sinyalleri canli skorlarla karsilastir
+    live_map = {str(m.get("match_id")): m for m in rows}
+    c.execute("SELECT id, match_id, sig_min, sig_tot_goals, created_ts FROM signal_tracker WHERE status='ACTIVE'")
+    actives = c.fetchall()
+    for sid, mid, s_min, s_tot, c_ts in actives:
+        if mid in live_map:
+            lm = live_map[mid]
+            cur_min = int(lm.get("minute") or s_min)
+            hs = int(lm.get("home_score") or 0)
+            as_ = int(lm.get("away_score") or 0)
+            if (hs + as_) > int(s_tot):
+                c.execute("""
+                    UPDATE signal_tracker
+                    SET status='WON', goal_min=?, goal_score=?
+                    WHERE id=?
+                """, (cur_min, f"{hs}-{as_}", sid))
+            elif (cur_min - int(s_min)) > 16 or (now_ts - int(c_ts)) > 1500:
+                c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (sid,))
+        else:
+            if (now_ts - int(c_ts)) > 1500:
+                c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (sid,))
+    conn.commit()
+
+@app.route("/api/signals_stats")
+def api_signals_stats():
+    conn = sqlite3.connect(DB_PATH if 'DB_PATH' in globals() else "mft_radar.db")
+    ensure_signal_table(conn)
+    c = conn.cursor()
+    day_str = time.strftime("%Y-%m-%d", time.localtime(int(time.time()) + 3 * 3600))
+    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE day_str=? AND status='WON'", (day_str,))
+    won_today = c.fetchone()[0]
+    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE day_str=? AND status IN ('WON', 'EXPIRED')", (day_str,))
+    closed_today = c.fetchone()[0]
+    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE status='ACTIVE'")
+    active_cnt = c.fetchone()[0]
+
+    c.execute("""
+        SELECT id, league, home_team, away_team, sig_min, sig_score, hp_side, status, goal_min, goal_score
+        FROM signal_tracker
+        WHERE status='WON'
+        ORDER BY id DESC LIMIT 20
+    """)
+    won_list = [
+        {
+            "id": r[0], "league": r[1], "home_team": r[2], "away_team": r[3],
+            "sig_min": r[4], "sig_score": r[5], "hp_side": r[6],
+            "status": r[7], "goal_min": r[8], "goal_score": r[9]
+        }
+        for r in c.fetchall()
+    ]
+    conn.close()
+    rate = round((won_today / closed_today) * 100) if closed_today > 0 else 0
+    return jsonify({
+        "won_today": won_today,
+        "closed_today": closed_today,
+        "active": active_cnt,
+        "rate": rate,
+        "won_list": won_list
+    })
+
 @app.route("/api/matches")
 def api_matches():
     try:

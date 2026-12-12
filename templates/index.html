@@ -80,9 +80,14 @@
 
 <div class="toast-bar" id="live-toast"></div>
 
+<div id="perf-bar" style="margin:10px 16px 0;background:#121e2e;border:1px solid #1e2d42;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+  <span>🎯 Bugün İsabet: <b id="p-ratio" style="color:#10b981;">0/0 (%0)</b></span>
+  <span>🔥 Aktif Takip: <b id="p-active" style="color:#f59e0b;">0</b></span>
+</div>
 <div class="tabs">
-  <div class="tab active" id="tab-sig" onclick="setFilter('sig')">⚡ Gol Sinyalleri (20'-85')</div>
-  <div class="tab" id="tab-all" onclick="setFilter('all')">📊 Tüm Canlı Maçlar</div>
+  <div class="tab active" id="tab-sig" onclick="setFilter('sig')">⚡ Sinyaller</div>
+  <div class="tab" id="tab-won" onclick="setFilter('won')">🏆 Başarılı</div>
+  <div class="tab" id="tab-all" onclick="setFilter('all')">📊 Canlı Maçlar</div>
 </div>
 
 <div class="list" id="match-list"></div>
@@ -204,6 +209,8 @@
 
 <script>
 let allMatches = [];
+let wonSignals = [];
+let knownWonIds = new Set();
 let currentFilter = 'sig';
 let chartInstance = null;
 let xgChartInstance = null;
@@ -329,8 +336,31 @@ function playHighPressureAlarm() {
 function setFilter(f) {
   currentFilter = f;
   document.getElementById('tab-sig').classList.toggle('active', f === 'sig');
+  document.getElementById('tab-won').classList.toggle('active', f === 'won');
   document.getElementById('tab-all').classList.toggle('active', f === 'all');
   renderList();
+}
+
+async function fetchSignalStats() {
+  try {
+    const res = await fetch('/api/signals_stats');
+    const st = await res.json();
+    document.getElementById('p-ratio').innerText = `${st.won_today}/${st.closed_today} (%${st.rate})`;
+    document.getElementById('p-active').innerText = st.active;
+    wonSignals = st.won_list || [];
+    wonSignals.forEach(w => {
+      if (!knownWonIds.has(w.id)) {
+        if (knownWonIds.size > 0) {
+          sendPhoneNotification(
+            '⚽ GOL GELDİ! (Başarılı Sinyal)',
+            `${w.home_team} ${w.goal_score} ${w.away_team} (Sinyal: ${w.sig_min}' → Gol: ${w.goal_min}')`
+          );
+        }
+        knownWonIds.add(w.id);
+      }
+    });
+    if (currentFilter === 'won') renderList();
+  } catch (e) {}
 }
 
 function switchSubTab(t) {
@@ -390,6 +420,34 @@ async function fetchMatches() {
 
 function renderList() {
   const list = document.getElementById('match-list');
+  if (currentFilter === 'won') {
+    if (wonSignals.length === 0) {
+      list.innerHTML = `<div style="text-align:center;color:#64748b;padding:40px 10px;font-size:13px;">Henüz tamamlanan başarılı sinyal yok. Aktif sinyallerde gol geldiğinde otomatik buraya düşecek!</div>`;
+      return;
+    }
+    list.innerHTML = wonSignals.map(w => `
+      <div class="card" style="border-color:#10b981;background:linear-gradient(145deg,#0f2922,#121e2e);">
+        <div class="hp-banner" style="background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7;">
+          <span>✅ BAŞARILI GOL SİNYALİ (${w.hp_side})</span>
+          <span>Sinyal: ${w.sig_min}' → Gol: ${w.goal_min}'</span>
+        </div>
+        <div class="card-top">
+          <span>${w.league}</span>
+          <span class="min-pill">${w.goal_min}'</span>
+        </div>
+        <div class="teams">
+          <span style="flex:1;">${w.home_team}</span>
+          <span class="score" style="border-color:#10b981;color:#10b981;">${w.goal_score}</span>
+          <span style="flex:1;text-align:right;">${w.away_team}</span>
+        </div>
+        <div class="metrics-row">
+          <span style="color:#94a3b8;">Sinyal Anı Skor: <b>${w.sig_score}</b></span>
+          <span style="color:#10b981;font-weight:700;">+1 GOL YAKALANDI</span>
+        </div>
+      </div>
+    `).join('');
+    return;
+  }
   const filtered = currentFilter === 'sig'
     ? allMatches.filter(m => m.signal === 1 || m.high_pressure === 1)
     : allMatches;
@@ -573,7 +631,9 @@ function closeModal() {
 
 updateNotifButtonUI();
 fetchMatches();
+fetchSignalStats();
 setInterval(fetchMatches, 15000);
+setInterval(fetchSignalStats, 15000);
 </script>
 </body>
 </html>
