@@ -275,20 +275,29 @@ function toggleSound() {
   soundEnabled = true;
   playBeep();
   const btn = document.getElementById('sound-btn');
-  if ('Notification' in window) {
+  if (!('Notification' in window)) {
+    btn.innerText = '🔔 Ses Açık (Tarayıcı Desteksiz)';
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    btn.innerText = '🔔 İzin Verildi';
+    btn.classList.add('on');
+    sendPhoneNotification('MFT Radar', 'Bildirimler aktif ve çalışıyor!');
+  } else if (Notification.permission === 'denied') {
+    btn.innerText = '🚫 Chrome Ayarlardan İzin Ver';
+    btn.classList.remove('on');
+    alert('Chrome bildirim izni engelli görünüyor. Adres çubuğunun solundaki kilit/ayar simgesine basıp Bildirimler -> İzin Ver seçeneğini aç.');
+  } else {
     Notification.requestPermission().then(perm => {
       if (perm === 'granted') {
         btn.innerText = '🔔 İzin Verildi';
         btn.classList.add('on');
-        sendPhoneNotification('MFT Radar', 'Bildirimler başarıyla aktif edildi!');
+        sendPhoneNotification('MFT Radar', 'Bildirimler başarıyla açıldı!');
       } else {
-        btn.innerText = '⚠️ İzin Kapalı (Ayarlardan Aç)';
+        btn.innerText = '⚠️ İzin Reddedildi';
         btn.classList.remove('on');
       }
     });
-  } else {
-    btn.innerText = '🔔 Ses Açık';
-    btn.classList.add('on');
   }
 }
 
