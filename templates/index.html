@@ -272,11 +272,24 @@ function playHighPressureAlarm() {
 }
 
 function toggleSound() {
-  soundEnabled = !soundEnabled;
+  soundEnabled = true;
+  playBeep();
   const btn = document.getElementById('sound-btn');
-  btn.innerText = soundEnabled ? '🔔 Ses Açık' : '🔇 Ses Kapalı';
-  btn.classList.toggle('on', soundEnabled);
-  if (soundEnabled) { playBeep(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }
+  if ('Notification' in window) {
+    Notification.requestPermission().then(perm => {
+      if (perm === 'granted') {
+        btn.innerText = '🔔 İzin Verildi';
+        btn.classList.add('on');
+        sendPhoneNotification('MFT Radar', 'Bildirimler başarıyla aktif edildi!');
+      } else {
+        btn.innerText = '⚠️ İzin Kapalı (Ayarlardan Aç)';
+        btn.classList.remove('on');
+      }
+    });
+  } else {
+    btn.innerText = '🔔 Ses Açık';
+    btn.classList.add('on');
+  }
 }
 
 function playBeep() {
@@ -306,7 +319,13 @@ function setFilter(f) {
 async function fetchMatches() {
   try {
     const res = await fetch('/api/matches');
-    allMatches = await res.json();
+    const data = await res.json();
+    if (!Array.isArray(data)) {
+      document.getElementById('count-badge').innerText = 'Veri Bekleniyor...';
+      document.getElementById('match-list').innerHTML = `<div style="text-align:center;color:#94a3b8;padding:40px 10px;font-size:13px;">Sunucu veri hazırlıyor, 15 sn içinde otomatik yenilenecek...</div>`;
+      return;
+    }
+    allMatches = data;
     const sigMatches = allMatches.filter(m => m.signal === 1);
     document.getElementById('count-badge').innerText = `${sigMatches.length} Sinyal / ${allMatches.length} Maç`;
 
