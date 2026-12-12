@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import sqlite3
 
@@ -149,9 +150,19 @@ def get_fs_stats(match_id):
         "tot_s_h": 0, "tot_s_a": 0, "cor_h": 0, "cor_a": 0,
         "da_h": 0, "da_a": 0, "pos_h": 0, "pos_a": 0
     }
-    url = f"https://global.flashscore.ninja/2/x/feed/df_st_1_{match_id}"
+    hosts = ["https://global.flashscore.ninja", "https://d.flashscore.ninja", "https://2.flashscore.ninja"]
+    r = None
+    for h in hosts:
+        try:
+            cand = requests.get(f"{h}/2/x/feed/df_st_1_{match_id}", headers=HEADERS, timeout=7)
+            if cand.status_code == 200 and len(cand.text) >= 20:
+                r = cand
+                break
+        except Exception:
+            continue
+    if r is None:
+        return stats
     try:
-        r = requests.get(url, headers=HEADERS, timeout=8)
         if r.status_code != 200 or len(r.text) < 20:
             return stats
         sections = r.text.split("SE÷")
@@ -171,7 +182,7 @@ def get_fs_stats(match_id):
             except:
                 continue
             stats["has_data"] = True
-            if "expected goals" in name or "xg" in name:
+            if "expected goals" in name or re.search(r"\bxg\b", name):
                 stats["xg_h"], stats["xg_a"] = round(hv, 2), round(av, 2)
             elif "shots inside" in name or "inside box" in name:
                 stats["box_h"], stats["box_a"] = int(hv), int(av)
@@ -194,9 +205,18 @@ def get_fs_stats(match_id):
     return stats
 
 def run_cycle():
-    url = "https://global.flashscore.ninja/2/x/feed/f_1_0_3_en_1"
+    r = None
+    for h in ["https://global.flashscore.ninja", "https://d.flashscore.ninja", "https://2.flashscore.ninja"]:
+        try:
+            cand = requests.get(f"{h}/2/x/feed/f_1_0_3_en_1", headers=HEADERS, timeout=10)
+            if cand.status_code == 200 and len(cand.text) > 50:
+                r = cand
+                break
+        except Exception:
+            continue
+    if r is None:
+        return
     try:
-        r = requests.get(url, headers=HEADERS, timeout=12)
         if r.status_code != 200:
             return
     except:
