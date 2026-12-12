@@ -354,15 +354,19 @@ async function fetchSignalStats() {
     document.getElementById('p-ratio').innerText = `${st.won_today}/${st.closed_today} (%${st.rate})`;
     document.getElementById('p-active').innerText = st.active;
     wonSignals = st.won_list || [];
+    let _persistedWon = new Set(JSON.parse(localStorage.getItem('mft_won_ids') || '[]').map(String));
     wonSignals.forEach(w => {
-      if (!knownWonIds.has(w.id)) {
-        if (knownWonIds.size > 0) {
+      const _wid = String(w.id);
+      if (!_persistedWon.has(_wid) && !knownWonIds.has(_wid)) {
+        if (_persistedWon.size > 0 || knownWonIds.size > 0) {
           sendPhoneNotification(
             '⚽ GOL GELDİ! (Başarılı Sinyal)',
             `${w.home_team} ${w.goal_score} ${w.away_team} (Sinyal: ${w.sig_min}' → Gol: ${w.goal_min}')`
           );
         }
-        knownWonIds.add(w.id);
+        knownWonIds.add(_wid);
+        _persistedWon.add(_wid);
+        try { localStorage.setItem('mft_won_ids', JSON.stringify([..._persistedWon].slice(-300))); } catch (e) {}
         try { localStorage.setItem('mft_won_ids', JSON.stringify([...knownWonIds].slice(-300))); } catch (e) {}
       }
     });
