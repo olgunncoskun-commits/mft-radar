@@ -410,6 +410,21 @@ def compute_xg_analytics(c, match_id, cur_row):
         "xg_timeline": timeline
     }
 
+
+@app.route("/api/status")
+def api_status():
+    conn = get_db()
+    c = conn.cursor()
+    c.execute("SELECT COUNT(*), MAX(ts) FROM snapshots")
+    cnt, max_ts = c.fetchone()
+    conn.close()
+    return jsonify({
+        "total_snapshots": cnt,
+        "last_ts": max_ts,
+        "age_sec": (int(time.time()) - max_ts) if max_ts else -1,
+        "worker": "background_worker"
+    })
+
 @app.route("/api/matches")
 def api_matches():
     try:
@@ -418,7 +433,7 @@ def api_matches():
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
-        cutoff_ts = int(time.time()) - 300
+        cutoff_ts = int(time.time()) - 600
         c.execute("""
             SELECT s.* FROM snapshots s
             INNER JOIN (
