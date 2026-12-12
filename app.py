@@ -418,7 +418,7 @@ def api_matches():
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
-        cutoff_ts = int(time.time()) - 180
+        cutoff_ts = int(time.time()) - 300
         c.execute("""
             SELECT s.* FROM snapshots s
             INNER JOIN (
@@ -436,6 +436,11 @@ def api_matches():
             rows.append(d)
         rows.sort(key=lambda x: (x.get("high_pressure", 0), x.get("signal", 0), x.get("reliability", 0), x.get("mft_total", 0)), reverse=True)
         conn.close()
+        if len(rows) == 0:
+            try:
+                threading.Thread(target=update_loop_once if 'update_loop_once' in globals() else lambda: None, daemon=True).start()
+            except Exception:
+                pass
         return jsonify(rows)
     except Exception as e:
         return jsonify({"error": str(e)}), 200
