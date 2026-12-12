@@ -408,17 +408,17 @@ def compute_xg_analytics(c, match_id, cur_row):
     d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a)
 
     # 2. Ardisik 2 Tarama Teyidi (Onceki snapshot'ta da baski/tempo var miydi?)
-    prev_snap = snaps[-2] if ('snaps' in locals() and len(snaps) >= 2) else None
-    prev_ok = False
+    prev_snap = dict(snaps[-2]) if ('snaps' in locals() and len(snaps) >= 2) else None
+    prev_ok = True if prev_snap is None else False
     if prev_snap:
-        p_mft = float(prev_snap["mft_total"] if "mft_total" in prev_snap.keys() else 0)
+        p_mft = float(prev_snap.get("mft_total") or 0)
         p_act = (
-            int(prev_snap["tot_s_h"] or 0) + int(prev_snap["tot_s_a"] or 0)
-            + int(prev_snap["box_h"] or 0) + int(prev_snap["box_a"] or 0)
-            + int(prev_snap["cor_h"] or 0) + int(prev_snap["cor_a"] or 0)
+            int(prev_snap.get("tot_s_h") or 0) + int(prev_snap.get("tot_s_a") or 0)
+            + int(prev_snap.get("box_h") or 0) + int(prev_snap.get("box_a") or 0)
+            + int(prev_snap.get("cor_h") or 0) + int(prev_snap.get("cor_a") or 0)
         )
-        p_min = max(1, int(prev_snap["minute"] or 1))
-        prev_ok = (p_mft >= 78) or ((p_act / p_min) >= 0.42)
+        p_min = max(1, int(prev_snap.get("minute") or 1))
+        prev_ok = (p_mft >= 76) or ((p_act / p_min) >= 0.38)
 
     h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
 
