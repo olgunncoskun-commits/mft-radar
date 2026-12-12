@@ -478,7 +478,8 @@ def compute_xg_analytics(c, match_id, cur_row):
     h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
 
     # DENGELI KALITE ESIGI (%80 Guvenilirlik + 0.45 Tempo) VEYA SHUTLI DIKEY KIRILMA VEYA SG KISA PENCERE PATLAMASI
-    base_quality = ((mft_tot >= 78 and rel >= 80 and total_pace >= 0.45 and prev_ok) or mft_breakout or sg_burst_h or sg_burst_a)
+    high_h2_xg_quality = (cur_min >= 55 and mft_tot >= 72 and rel >= 80 and h2_xg_sum >= 0.85 and total_pace >= 0.38)
+    base_quality = ((mft_tot >= 78 and rel >= 80 and total_pace >= 0.45 and prev_ok) or mft_breakout or sg_burst_h or sg_burst_a or high_h2_xg_quality)
 
     surge_h = (mft_h >= 42) and (
         (d10_h >= 0.13 or d5_xg_h >= 0.12 or d10_act_h >= 2 or mft_slope >= 2.0) or (mft_tot >= 86 and pace_h >= 0.28) or mft_breakout
@@ -551,6 +552,7 @@ def ensure_signal_table(conn):
     """)
     conn.commit()
 
+_tracker_lock = threading.Lock()
 def update_signal_tracker(conn, rows):
     ensure_signal_table(conn)
     c = conn.cursor()
@@ -559,7 +561,7 @@ def update_signal_tracker(conn, rows):
 
     # 1. Yeni sinyalleri kaydet (ayni mac icin son 15 dk icinde aktif sinyal yoksa)
     for m in rows:
-        if m.get("high_pressure") == 1 or m.get("signal") == 1:
+        if int(m.get("high_pressure") or 0) == 1 or int(m.get("signal") or 0) == 1:
             mid = str(m.get("match_id"))
             cur_min = int(m.get("minute") or 0)
             hs = int(m.get("home_score") or 0)
@@ -567,7 +569,7 @@ def update_signal_tracker(conn, rows):
             tot_g = hs + as_
             c.execute("SELECT id, sig_min, status FROM signal_tracker WHERE match_id=? ORDER BY id DESC LIMIT 1", (mid,))
             prev = c.fetchone()
-            if not prev or (prev[2] != 'ACTIVE' and cur_min - int(prev[1] or 0) >= 15):
+            if not prev or (prev[2] == 'EXPIRED' and cur_min - int(prev[1] or 0) >= 20):
                 side = m.get("hp_side") or m.get("advantage") or "BASKI"
                 c.execute("""
                     INSERT INTO signal_tracker (match_id, league, home_team, away_team, sig_min, sig_score, sig_tot_goals, hp_side, status, created_ts, day_str)
@@ -599,13 +601,14 @@ def update_signal_tracker(conn, rows):
 
 @app.route("/api/signals_stats")
 def api_signals_stats():
-    conn = sqlite3.connect(DB_PATH if 'DB_PATH' in globals() else "mft_radar.db")
+    conn = sqlite3.connect(DB_PATH)
     ensure_signal_table(conn)
     c = conn.cursor()
     day_str = time.strftime("%Y-%m-%d", time.localtime(int(time.time()) + 3 * 3600))
-    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE day_str=? AND status='WON'", (day_str,))
+    cutoff_24h = int(time.time()) - 86400
+    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE created_ts>=? AND status='WON'", (cutoff_24h,))
     won_today = c.fetchone()[0]
-    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE day_str=? AND status IN ('WON', 'EXPIRED')", (day_str,))
+    c.execute("SELECT COUNT(*) FROM signal_tracker WHERE created_ts>=? AND status IN ('WON', 'EXPIRED')", (cutoff_24h,))
     closed_today = c.fetchone()[0]
     c.execute("SELECT COUNT(*) FROM signal_tracker WHERE status='ACTIVE'")
     active_cnt = c.fetchone()[0]
@@ -658,7 +661,23 @@ def api_matches():
             d = dict(r)
             d.update(compute_xg_analytics(c, d["match_id"], d))
             rows.append(d)
+        try:
+            c.execute("SELECT DISTINCT match_id FROM signal_tracker WHERE status='WON'")
+            won_mids = {str(r[0]) for r in c.fetchall()}
+        except Exception:
+            won_mids = set()
+        for _r in rows:
+            _mid = str(_r.get("match_id"))
+            _min = int(_r.get("minute") or 0)
+            if _mid in won_mids or _min >= 83:
+                _r["high_pressure"] = 0
+                _r["signal"] = 0
         rows.sort(key=lambda x: (x.get("high_pressure", 0), x.get("signal", 0), x.get("reliability", 0), x.get("mft_total", 0)), reverse=True)
+        try:
+            with _tracker_lock:
+                update_signal_tracker(conn, rows)
+        except Exception as _e:
+            print("TRACKER_ERR:", _e)
         conn.close()
         if len(rows) == 0:
             try:
