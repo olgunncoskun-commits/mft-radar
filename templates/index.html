@@ -239,7 +239,7 @@ function sendPhoneNotification(title, body) {
       swReg.showNotification(title, {
         body: body,
         vibrate: [400, 150, 400, 150, 400],
-        tag: 'mft-gol-baski',
+        tag: 'mft-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
         renotify: true
       });
     } else {
@@ -382,34 +382,40 @@ async function fetchMatches() {
     const sigMatches = allMatches.filter(m => m.signal === 1 || m.high_pressure === 1);
     document.getElementById('count-badge').innerText = `${sigMatches.length} Sinyal / ${allMatches.length} Maç`;
 
-    let hasNew = false;
-    let newHpMatch = null;
+    let newHpMatches = [];
+    let newSigMatches = [];
     allMatches.forEach(m => {
       if (m.high_pressure === 1 && !hpAlertedIds.has(m.match_id)) {
         hpAlertedIds.add(m.match_id);
-        newHpMatch = m;
-      }
-      if (m.signal === 1 && !alertedIds.has(m.match_id)) {
         alertedIds.add(m.match_id);
-        hasNew = true;
+        newHpMatches.push(m);
+      } else if (m.signal === 1 && !alertedIds.has(m.match_id)) {
+        alertedIds.add(m.match_id);
+        newSigMatches.push(m);
       }
     });
 
-    if (newHpMatch) {
+    if (newHpMatches.length > 0) {
       if (soundEnabled) playHighPressureAlarm();
-      sendPhoneNotification(
-        '🔥 YÜKSEK GOL BASKISI!',
-        `${newHpMatch.home_team} ${newHpMatch.home_score}-${newHpMatch.away_score} ${newHpMatch.away_team} (${newHpMatch.minute}') - ${newHpMatch.hp_side}`
-      );
-    } else if (hasNew) {
-      if (soundEnabled) playBeep();
-      const sMatch = sigMatches[0];
-      if (sMatch) {
-        sendPhoneNotification(
-          '⚡ YENİ GOL SİNYALİ!',
-          `${sMatch.home_team} ${sMatch.home_score}-${sMatch.away_score} ${sMatch.away_team} (${sMatch.minute}') - %${sMatch.reliability}`
-        );
-      }
+      newHpMatches.forEach((m, i) => {
+        setTimeout(() => {
+          sendPhoneNotification(
+            '🔥 YÜKSEK GOL BASKISI!',
+            `${m.home_team} ${m.home_score}-${m.away_score} ${m.away_team} (${m.minute}') - ${m.hp_side}`
+          );
+        }, i * 700);
+      });
+    }
+    if (newSigMatches.length > 0) {
+      if (newHpMatches.length === 0 && soundEnabled) playBeep();
+      newSigMatches.forEach((m, i) => {
+        setTimeout(() => {
+          sendPhoneNotification(
+            '⚡ YENİ GOL SİNYALİ!',
+            `${m.home_team} ${m.home_score}-${m.away_score} ${m.away_team} (${m.minute}') - %${m.reliability}`
+          );
+        }, (newHpMatches.length + i) * 700);
+      });
     }
 
     renderList();
