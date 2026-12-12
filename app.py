@@ -294,6 +294,34 @@ def api_matches():
     except Exception as e:
         return jsonify({"error": str(e)}), 200
 
+def get_real_goal_minutes(match_id):
+    try:
+        url = f"https://global.flashscore.ninja/2/x/feed/df_sui_1_{match_id}"
+        r = requests.get(url, headers=HEADERS, timeout=6)
+        if r.status_code != 200 or not r.text:
+            return []
+        goals = []
+        blocks = r.text.split("~III÷")
+        h_cnt, a_cnt = 0, 0
+        for b in blocks[1:]:
+            fields = {}
+            for item in b.split("¬"):
+                if "÷" in item:
+                    k, v = item.split("÷", 1)
+                    fields[k] = v
+            if fields.get("IK") == "Goal":
+                minute = fields.get("IB", "?")
+                side = fields.get("IA", "")
+                if side == "1":
+                    h_cnt += 1
+                    goals.append(f"⚽ {minute}' Ev ({h_cnt}-{a_cnt})")
+                elif side == "2":
+                    a_cnt += 1
+                    goals.append(f"⚽ {minute}' Dep ({h_cnt}-{a_cnt})")
+        return goals
+    except Exception:
+        return []
+
 @app.route("/api/history/<match_id>")
 def api_history(match_id):
     try:
@@ -303,14 +331,28 @@ def api_history(match_id):
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
         c.execute("""
-            SELECT minute, xg_h, xg_a, mom_h, mom_a, tempo_h, tempo_a, mft_h, mft_a, mft_total
+            SELECT minute, home_score, away_score, xg_h, xg_a, mom_h, mom_a, tempo_h, tempo_a, mft_h, mft_a, mft_total
             FROM snapshots
             WHERE match_id = ?
-            ORDER BY ts ASC LIMIT 30
+            ORDER BY ts ASC LIMIT 120
         """, (match_id,))
-        rows = [dict(r) for r in c.fetchall()]
+        all_rows = [dict(r) for r in c.fetchall()]
+        
+        db_goals = []
+        prev_h, prev_a = 0, 0
+        for idx, r in enumerate(all_rows):
+            h, a = r["home_score"], r["away_score"]
+            if idx > 0:
+                if h > prev_h:
+                    db_goals.append(f"⚽ {r['minute']}' Ev ({h}-{a})")
+                if a > prev_a:
+                    db_goals.append(f"⚽ {r['minute']}' Dep ({h}-{a})")
+            prev_h, prev_a = h, a
+
         conn.close()
-        return jsonify(rows)
+        real_goals = get_real_goal_minutes(match_id)
+        final_goals = real_goals if real_goals else db_goals
+        return jsonify({"history": all_rows[-30:], "goals": final_goals})
     except Exception:
         return jsonify([])
 

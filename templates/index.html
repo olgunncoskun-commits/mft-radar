@@ -135,6 +135,11 @@
     </div>
   </div>
 
+  <div class="box" id="goals-box" style="display:none;">
+    <div class="box-title"><span>⚽ Gol Dakikaları</span></div>
+    <div id="goal-times" style="font-size:13px; color:#fbbf24; font-weight:600; display:flex; flex-wrap:wrap; gap:8px;"></div>
+  </div>
+
   <div class="box">
     <div class="box-title"><span>Maç İstatistikleri</span></div>
     <div id="raw-stats"></div>
@@ -293,7 +298,16 @@ async function openDetail(m) {
     statBarHtml('Tehlikeli Atak', m.da_h || 0, m.da_a || 0);
 
   const hRes = await fetch(`/api/history/${m.match_id}`);
-  const hist = await hRes.json();
+  const hData = await hRes.json();
+  const hist = Array.isArray(hData) ? hData : (hData.history || []);
+  const goals = hData.goals || [];
+  const gBox = document.getElementById('goals-box');
+  if (goals.length > 0) {
+    gBox.style.display = 'block';
+    document.getElementById('goal-times').innerHTML = goals.map(g => `<span style="background:#162438;border:1px solid #263850;padding:4px 10px;border-radius:8px;">${g}</span>`).join('');
+  } else {
+    gBox.style.display = 'none';
+  }
   const labels = hist.map(x => x.minute + "'");
   const dataH = hist.map(x => x.mft_h);
   const dataA = hist.map(x => x.mft_a);
