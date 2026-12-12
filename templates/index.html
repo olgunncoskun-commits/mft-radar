@@ -201,6 +201,9 @@
 </div>
 
 <script>
+window.onerror = function(msg, url, line) {
+  alert("JS Hata: " + msg + " (Satır: " + line + ")");
+};
 let allMatches = [];
 let currentFilter = 'sig';
 let swReg = null;

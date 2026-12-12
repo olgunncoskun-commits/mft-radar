@@ -263,6 +263,12 @@ def background_worker():
 init_db()
 threading.Thread(target=background_worker, daemon=True).start()
 
+@app.after_request
+def add_no_cache(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
 @app.route("/")
 def index():
     return render_template("index.html")
