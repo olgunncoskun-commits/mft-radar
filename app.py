@@ -221,15 +221,10 @@ def run_cycle():
             rel = 0
             signal = 0
         else:
-            no_box = (st["box_h"] + st["box_a"]) == 0
-            no_da = (st["da_h"] + st["da_a"]) == 0
-            xg_w = 16.5 if no_box else 12.5
-            sot_w = 1.4 if no_box else 0.9
-            xg_comp_h = min(38.0, round(st["xg_h"] * xg_w + st["box_h"] * 0.6 + st["sot_h"] * sot_w, 1))
-            xg_comp_a = min(38.0, round(st["xg_a"] * xg_w + st["box_a"] * 0.6 + st["sot_a"] * sot_w, 1))
-            mom_mult = 1.45 if no_da else 1.0
-            mom_comp_h = min(38.0, round(((st["da_h"] * 0.25) + (st["cor_h"] * 1.5) + (st["pos_h"] * 0.14) + (st["tot_s_h"] * 0.65)) * mom_mult, 1))
-            mom_comp_a = min(38.0, round(((st["da_a"] * 0.25) + (st["cor_a"] * 1.5) + (st["pos_a"] * 0.14) + (st["tot_s_a"] * 0.65)) * mom_mult, 1))
+            xg_comp_h = min(35.0, round(st["xg_h"] * 12.5 + st["box_h"] * 0.6 + st["sot_h"] * 0.9, 1))
+            xg_comp_a = min(35.0, round(st["xg_a"] * 12.5 + st["box_a"] * 0.6 + st["sot_a"] * 0.9, 1))
+            mom_comp_h = min(35.0, round((st["da_h"] * 0.25) + (st["cor_h"] * 1.4) + (st["pos_h"] * 0.12) + (st["tot_s_h"] * 0.5), 1))
+            mom_comp_a = min(35.0, round((st["da_a"] * 0.25) + (st["cor_a"] * 1.4) + (st["pos_a"] * 0.12) + (st["tot_s_a"] * 0.5), 1))
             m_div = max(1, minute)
             act_h = (st["tot_s_h"] * 1.3 + st["cor_h"] * 1.2 + (st["da_h"] * 0.25)) / m_div
             act_a = (st["tot_s_a"] * 1.3 + st["cor_a"] * 1.2 + (st["da_a"] * 0.25)) / m_div
@@ -263,8 +258,7 @@ def run_cycle():
             elif mft_a - mft_h >= 8:
                 advantage = "DEPLASMAN"
 
-            vol_bonus = max(0.0, (mft_total - 55.0) * 0.55)
-            rel = int(min(96, max(48, 54 + (diff * 1.2) + vol_bonus + (max(xg_delta_h, xg_delta_a) * 0.8) + (6 if minute >= 60 else 0))))
+            rel = int(min(96, max(45, 52 + (diff * 1.4) + (max(xg_delta_h, xg_delta_a) * 0.8) + (8 if minute >= 65 else 0))))
             signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and 20 <= minute <= 85) else 0
 
         c.execute('''
