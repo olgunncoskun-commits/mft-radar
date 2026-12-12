@@ -465,7 +465,7 @@ def compute_xg_analytics(c, match_id, cur_row):
         "hp_side": hp_side,
         "signal_window": signal_window,
         "pace_total": total_pace,
-        "xg_timeline": timeline
+        "xg_timeline": timeline if "timeline" in locals() else []
     }
 
 
