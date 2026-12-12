@@ -367,46 +367,94 @@ def compute_xg_analytics(c, match_id, cur_row):
     d5_a = min(d5_a, ng_xg_a)
 
     # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti (Shutli MFT + xG + Momentum hibrit esik)
+    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (1. YARI 18'-42' & 2. YARI 55'-86') ---
     high_pressure = 0
     hp_side = ""
+    signal_window = ""
+
     mft_h = float(cur_row.get("mft_h") or 0.0)
     mft_a = float(cur_row.get("mft_a") or 0.0)
     mft_tot = float(cur_row.get("mft_total") or 0.0)
     rel = int(cur_row.get("reliability") or 0)
+
+    tot_s_h = int(cur_row.get("tot_s_h") or 0)
+    tot_s_a = int(cur_row.get("tot_s_a") or 0)
+    sot_h = int(cur_row.get("sot_h") or 0)
+    sot_a = int(cur_row.get("sot_a") or 0)
+    box_h = int(cur_row.get("box_h") or 0)
+    box_a = int(cur_row.get("box_a") or 0)
+    cor_h = int(cur_row.get("cor_h") or 0)
+    cor_a = int(cur_row.get("cor_a") or 0)
+    da_h = int(cur_row.get("da_h") or 0)
+    da_a = int(cur_row.get("da_a") or 0)
+
+    # Yapisal Tempo Hizi (Aksiyon / Dakika) -> Saman alevi ataklari eler
+    eff_min = max(1, cur_min)
+    act_h = tot_s_h + (box_h * 1.5) + (sot_h * 1.5) + cor_h + (da_h * 0.25)
+    act_a = tot_s_a + (box_a * 1.5) + (sot_a * 1.5) + cor_a + (da_a * 0.25)
+    pace_h = act_h / eff_min
+    pace_a = act_a / eff_min
+    total_pace = round(pace_h + pace_a, 2)
+
+    b10_ref = base10 if 'base10' in locals() and base10 else None
+    b10_s_h = int(b10_ref.get("tot_s_h") or 0) if b10_ref else tot_s_h
+    b10_s_a = int(b10_ref.get("tot_s_a") or 0) if b10_ref else tot_s_a
+    b10_box_h = int(b10_ref.get("box_h") or 0) if b10_ref else box_h
+    b10_box_a = int(b10_ref.get("box_a") or 0) if b10_ref else box_a
+    b10_cor_h = int(b10_ref.get("cor_h") or 0) if b10_ref else cor_h
+    b10_cor_a = int(b10_ref.get("cor_a") or 0) if b10_ref else cor_a
+
+    d10_act_h = (tot_s_h - b10_s_h) + (box_h - b10_box_h) + (cor_h - b10_cor_h)
+    d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a)
+
+    h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
+
+    # Kalici baski sartlari: Hem 10dk ivme hem de genel mac temposu yuksek olmali
+    sustained_h = (d10_h >= 0.20 or d10_act_h >= 3) and pace_h >= 0.35
+    sustained_a = (d10_a >= 0.20 or d10_act_a >= 3) and pace_a >= 0.35
+    locked_tempo_h = (mft_tot >= 82 and rel >= 85 and mft_h > mft_a and total_pace >= 0.65)
+    locked_tempo_a = (mft_tot >= 82 and rel >= 85 and mft_a > mft_h and total_pace >= 0.65)
+
     cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
 
-    if 18 <= cur_min <= 88 and cooldown_ok:
-        # 1. Kural: Net xG sicramasi (10dk >= 0.20 veya 5dk >= 0.12)
-        h_xg_surge = (d10_h >= 0.20 or d5_h >= 0.12)
-        a_xg_surge = (d10_a >= 0.20 or d5_a >= 0.12)
-        # 2. Kural: Yuksek MFT + Guvenilirlik (Juve Stabia 89 / %96 gibi maclari aninda yakalar)
-        h_mft_surge = (mft_tot >= 84 and rel >= 85 and mft_h > mft_a)
-        a_mft_surge = (mft_tot >= 84 and rel >= 85 and mft_a > mft_h)
-
-        if (h_xg_surge or h_mft_surge) and (d10_h >= d10_a or mft_h >= mft_a):
+    # 1. PENCERE: ILK YARI GOL SINYALI (18' - 42')
+    if 18 <= cur_min <= 42 and cooldown_ok:
+        if (sustained_h or locked_tempo_h) and (pace_h >= pace_a or mft_h >= mft_a):
             high_pressure = 1
-            hp_side = "EV SAHİBİ"
-        elif (a_xg_surge or a_mft_surge):
+            signal_window = "1Y GOL"
+            hp_side = "1Y • EV SAHİBİ"
+        elif (sustained_a or locked_tempo_a):
             high_pressure = 1
-            hp_side = "DEPLASMAN"
+            signal_window = "1Y GOL"
+            hp_side = "1Y • DEPLASMAN"
 
-    # Basamakli xG Zaman Cizelgesi
-    timeline = []
-    seen_min = set()
-    for r in rows[-40:]:
-        m_val = int(r[1] or 0)
-        if m_val not in seen_min:
-            seen_min.add(m_val)
-            timeline.append({"m": m_val, "h": round(float(r[4] or 0.0), 2), "a": round(float(r[5] or 0.0), 2)})
+    # 2. PENCERE: IKINCI YARI GOL SINYALI (55' - 86' ARASI HERHANGI BIR DK)
+    elif 55 <= cur_min <= 86 and cooldown_ok:
+        h2_active = (h2_xg_sum >= 0.25) or (total_pace >= 0.65) or (d10_act_h + d10_act_a >= 4)
+        if h2_active:
+            if (sustained_h or locked_tempo_h) and (pace_h >= pace_a or mft_h >= mft_a):
+                high_pressure = 1
+                signal_window = "2Y GOL"
+                hp_side = "2Y • EV SAHİBİ"
+            elif (sustained_a or locked_tempo_a):
+                high_pressure = 1
+                signal_window = "2Y GOL"
+                hp_side = "2Y • DEPLASMAN"
+
+    # Sadece 1Y (18'-42') ve 2Y (55'-86') pencerelerinde sinyal uret
+    sig_val = int(cur_row.get("signal") or 0)
+    if not ((18 <= cur_min <= 42) or (55 <= cur_min <= 86)):
+        sig_val = 0
+    elif high_pressure == 1:
+        sig_val = 1
 
     return {
-        "h1_xg_h": h1_xg_h, "h1_xg_a": h1_xg_a,
-        "h2_xg_h": h2_xg_h, "h2_xg_a": h2_xg_a,
-        "cyc15_h": cyc15_h, "cyc15_a": cyc15_a,
-        "d10_h": d10_h, "d10_a": d10_a,
-        "ng_mins": ng_mins, "ng_xg_h": ng_xg_h, "ng_xg_a": ng_xg_a,
-        "d5_h": d5_h, "d5_a": d5_a,
-        "high_pressure": high_pressure, "hp_side": hp_side,
+        **cur_row,
+        "signal": sig_val,
+        "high_pressure": high_pressure,
+        "hp_side": hp_side,
+        "signal_window": signal_window,
+        "pace_total": total_pace,
         "xg_timeline": timeline
     }
 
@@ -474,7 +522,7 @@ def update_signal_tracker(conn, rows):
                     SET status='WON', goal_min=?, goal_score=?
                     WHERE id=?
                 """, (cur_min, f"{hs}-{as_}", sid))
-            elif (cur_min - int(s_min)) > 16 or (now_ts - int(c_ts)) > 1500:
+            elif (int(s_min) <= 45 and cur_min > 45) or (cur_min >= 90) or (now_ts - int(c_ts)) > 2400:
                 c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (sid,))
         else:
             if (now_ts - int(c_ts)) > 1500:

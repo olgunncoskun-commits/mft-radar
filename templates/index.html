@@ -400,7 +400,7 @@ async function fetchMatches() {
       newHpMatches.forEach((m, i) => {
         setTimeout(() => {
           sendPhoneNotification(
-            '🔥 YÜKSEK GOL BASKISI!',
+            `🔒 ${m.signal_window || 'GOL SİNYALİ'} (${m.hp_side})`,
             `${m.home_team} ${m.home_score}-${m.away_score} ${m.away_team} (${m.minute}') - ${m.hp_side}`
           );
         }, i * 700);
@@ -467,7 +467,7 @@ function renderList() {
     const d10Val = m.hp_side === 'EV SAHİBİ' ? (m.d10_h || 0) : (m.d10_a || 0);
     return `
       <div class="card ${m.high_pressure === 1 ? 'hp-card' : (m.signal === 1 ? 'signal-card' : '')}" onclick="openDetailByIndex(${idx})">
-        ${m.high_pressure === 1 ? `<div class="hp-banner"><span>🔥 YÜKSEK GOL BASKISI (${m.hp_side})</span><span>10dk xG: +${Number(d10Val).toFixed(2)}</span></div>` : ''}
+        ${m.high_pressure === 1 ? `<div class="hp-banner"><span>🔒 ${m.hp_side} • Tempo: ${m.pace_total || 0}/dk</span><span>10dk xG: +${Number(d10Val).toFixed(2)}</span></div>` : ''}
         <div class="card-top">
           <span>${m.league}</span>
           <span class="min-pill">${m.minute}'</span>
