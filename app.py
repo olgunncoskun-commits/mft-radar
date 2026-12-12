@@ -26,6 +26,18 @@ def _verify_sqlite_health():
 
 _verify_sqlite_health()
 
+def _enable_wal():
+    for db_f in _glob.glob("*.db"):
+        try:
+            c = sqlite3.connect(db_f, timeout=30)
+            c.execute("PRAGMA journal_mode=WAL;")
+            c.execute("PRAGMA synchronous=NORMAL;")
+            c.close()
+        except Exception:
+            pass
+
+_enable_wal()
+
 import threading
 import requests
 from datetime import datetime
