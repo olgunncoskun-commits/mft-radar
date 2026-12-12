@@ -367,7 +367,7 @@ def compute_xg_analytics(c, match_id, cur_row):
     d5_a = min(d5_a, ng_xg_a)
 
     # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti (Shutli MFT + xG + Momentum hibrit esik)
-    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (1. YARI 18'-42' & 2. YARI 55'-86') ---
+    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (1. YARI 18'-42' & 2. YARI 55'-86' - SIKI KALITE FILTRESI) ---
     high_pressure = 0
     hp_side = ""
     signal_window = ""
@@ -388,7 +388,7 @@ def compute_xg_analytics(c, match_id, cur_row):
     da_h = int(cur_row.get("da_h") or 0)
     da_a = int(cur_row.get("da_a") or 0)
 
-    # Yapisal Tempo Hizi (Aksiyon / Dakika) -> Saman alevi ataklari eler
+    # 1. Yapisal Taban Tempo Hizi (Aksiyon / Dakika) -> Saman alevi ataklari eler
     eff_min = max(1, cur_min)
     act_h = tot_s_h + (box_h * 1.5) + (sot_h * 1.5) + cor_h + (da_h * 0.25)
     act_a = tot_s_a + (box_a * 1.5) + (sot_a * 1.5) + cor_a + (da_a * 0.25)
@@ -407,46 +407,56 @@ def compute_xg_analytics(c, match_id, cur_row):
     d10_act_h = (tot_s_h - b10_s_h) + (box_h - b10_box_h) + (cor_h - b10_cor_h)
     d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a)
 
+    # 2. Ardisik 2 Tarama Teyidi (Onceki snapshot'ta da baski/tempo var miydi?)
+    prev_snap = snaps[-2] if ('snaps' in locals() and len(snaps) >= 2) else None
+    prev_ok = False
+    if prev_snap:
+        p_mft = float(prev_snap["mft_total"] if "mft_total" in prev_snap.keys() else 0)
+        p_act = (
+            int(prev_snap["tot_s_h"] or 0) + int(prev_snap["tot_s_a"] or 0)
+            + int(prev_snap["box_h"] or 0) + int(prev_snap["box_a"] or 0)
+            + int(prev_snap["cor_h"] or 0) + int(prev_snap["cor_a"] or 0)
+        )
+        p_min = max(1, int(prev_snap["minute"] or 1))
+        prev_ok = (p_mft >= 78) or ((p_act / p_min) >= 0.42)
+
     h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
 
-    # Kalici baski sartlari: Hem 10dk ivme hem de genel mac temposu yuksek olmali
-    sustained_h = (d10_h >= 0.20 or d10_act_h >= 3) and pace_h >= 0.35
-    sustained_a = (d10_a >= 0.20 or d10_act_a >= 3) and pace_a >= 0.35
-    locked_tempo_h = (mft_tot >= 82 and rel >= 85 and mft_h > mft_a and total_pace >= 0.65)
-    locked_tempo_a = (mft_tot >= 82 and rel >= 85 and mft_a > mft_h and total_pace >= 0.65)
+    # SIKI KALITE SARTLARI: Anlik sicrama + Yapisal taban tempo + Guvenilirlik birlikte (AND) saglanmali
+    base_quality = (mft_tot >= 84 and rel >= 86 and total_pace >= 0.75 and prev_ok)
 
-    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
+    surge_h = (d10_h >= 0.22 or d10_act_h >= 3) and pace_h >= 0.42 and mft_h >= 46
+    surge_a = (d10_a >= 0.22 or d10_act_a >= 3) and pace_a >= 0.42 and mft_a >= 46
+
+    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 3)
 
     # 1. PENCERE: ILK YARI GOL SINYALI (18' - 42')
-    if 18 <= cur_min <= 42 and cooldown_ok:
-        if (sustained_h or locked_tempo_h) and (pace_h >= pace_a or mft_h >= mft_a):
+    if 18 <= cur_min <= 42 and cooldown_ok and base_quality:
+        if surge_h and (pace_h >= pace_a or mft_h >= mft_a):
             high_pressure = 1
             signal_window = "1Y GOL"
             hp_side = "1Y • EV SAHİBİ"
-        elif (sustained_a or locked_tempo_a):
+        elif surge_a:
             high_pressure = 1
             signal_window = "1Y GOL"
             hp_side = "1Y • DEPLASMAN"
 
     # 2. PENCERE: IKINCI YARI GOL SINYALI (55' - 86' ARASI HERHANGI BIR DK)
-    elif 55 <= cur_min <= 86 and cooldown_ok:
-        h2_active = (h2_xg_sum >= 0.25) or (total_pace >= 0.65) or (d10_act_h + d10_act_a >= 4)
+    elif 55 <= cur_min <= 86 and cooldown_ok and base_quality:
+        # 2. yarida macin uyumasini engellemek icin 2Y xG >= 0.30 veya son 10dk >= 4 hucum aksiyonu zorunlu
+        h2_active = (h2_xg_sum >= 0.30) or ((d10_act_h + d10_act_a) >= 4)
         if h2_active:
-            if (sustained_h or locked_tempo_h) and (pace_h >= pace_a or mft_h >= mft_a):
+            if surge_h and (pace_h >= pace_a or mft_h >= mft_a):
                 high_pressure = 1
                 signal_window = "2Y GOL"
                 hp_side = "2Y • EV SAHİBİ"
-            elif (sustained_a or locked_tempo_a):
+            elif surge_a:
                 high_pressure = 1
                 signal_window = "2Y GOL"
                 hp_side = "2Y • DEPLASMAN"
 
-    # Sadece 1Y (18'-42') ve 2Y (55'-86') pencerelerinde sinyal uret
-    sig_val = int(cur_row.get("signal") or 0)
-    if not ((18 <= cur_min <= 42) or (55 <= cur_min <= 86)):
-        sig_val = 0
-    elif high_pressure == 1:
-        sig_val = 1
+    # Sadece kalici baski sartini saglayan maclar sinyal uretsin (gurultu elendi)
+    sig_val = 1 if high_pressure == 1 else 0
 
     return {
         **cur_row,
