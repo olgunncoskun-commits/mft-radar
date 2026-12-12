@@ -215,7 +215,10 @@ let currentFilter = 'sig';
 let chartInstance = null;
 let xgChartInstance = null;
 let soundEnabled = true;
-let alertedIds = new Set();
+let alertedIds = new Set(JSON.parse(localStorage.getItem('mft_alerted_ids') || '[]'));
+function saveAlertedIds() {
+  try { localStorage.setItem('mft_alerted_ids', JSON.stringify([...alertedIds].slice(-300))); } catch (e) {}
+}
 let hpAlertedIds = new Set();
 let swReg = null;
 
@@ -341,6 +344,9 @@ function setFilter(f) {
   renderList();
 }
 
+try {
+  JSON.parse(localStorage.getItem('mft_won_ids') || '[]').forEach(id => knownWonIds.add(id));
+} catch (e) {}
 async function fetchSignalStats() {
   try {
     const res = await fetch('/api/signals_stats');
@@ -357,6 +363,7 @@ async function fetchSignalStats() {
           );
         }
         knownWonIds.add(w.id);
+        try { localStorage.setItem('mft_won_ids', JSON.stringify([...knownWonIds].slice(-300))); } catch (e) {}
       }
     });
     if (currentFilter === 'won') renderList();
@@ -388,9 +395,11 @@ async function fetchMatches() {
       if (m.high_pressure === 1 && !hpAlertedIds.has(m.match_id)) {
         hpAlertedIds.add(m.match_id);
         alertedIds.add(m.match_id);
+        saveAlertedIds();
         newHpMatches.push(m);
       } else if (m.signal === 1 && !alertedIds.has(m.match_id)) {
         alertedIds.add(m.match_id);
+        saveAlertedIds();
         newSigMatches.push(m);
       }
     });
