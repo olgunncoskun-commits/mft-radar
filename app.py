@@ -1,6 +1,31 @@
 import os
 import time
 import sqlite3
+
+import glob as _glob
+
+def _purge_corrupt_db():
+    for db_file in _glob.glob("*.db*"):
+        try:
+            os.remove(db_file)
+        except Exception:
+            pass
+
+def _verify_sqlite_health():
+    for db_file in _glob.glob("*.db"):
+        try:
+            conn = sqlite3.connect(db_file, timeout=10)
+            res = conn.execute("PRAGMA integrity_check;").fetchone()
+            conn.close()
+            if not res or res[0] != "ok":
+                _purge_corrupt_db()
+                break
+        except Exception:
+            _purge_corrupt_db()
+            break
+
+_verify_sqlite_health()
+
 import threading
 import requests
 from datetime import datetime
@@ -276,6 +301,14 @@ def service_worker():
     resp.headers["Content-Type"] = "application/javascript"
     resp.headers["Service-Worker-Allowed"] = "/"
     return resp
+
+
+@app.route("/reset-db")
+def reset_db_route():
+    _purge_corrupt_db()
+    if "init_db" in globals():
+        init_db()
+    return "DB_RESET_OK", 200
 
 @app.route("/")
 def index():
