@@ -367,7 +367,7 @@ def compute_xg_analytics(c, match_id, cur_row):
     d5_a = min(d5_a, ng_xg_a)
 
     # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti (Shutli MFT + xG + Momentum hibrit esik)
-    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (1. YARI 18'-42' & 2. YARI 55'-86' - SIKI KALITE FILTRESI) ---
+    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (V4.3 DENGELI KALITE + SHUTLI MFT DIKEY SICRAMA) ---
     high_pressure = 0
     hp_side = ""
     signal_window = ""
@@ -375,6 +375,7 @@ def compute_xg_analytics(c, match_id, cur_row):
     mft_h = float(cur_row.get("mft_h") or 0.0)
     mft_a = float(cur_row.get("mft_a") or 0.0)
     mft_tot = float(cur_row.get("mft_total") or 0.0)
+    mft_avg = round(mft_tot / 2.0, 1)
     rel = int(cur_row.get("reliability") or 0)
 
     tot_s_h = int(cur_row.get("tot_s_h") or 0)
@@ -388,51 +389,55 @@ def compute_xg_analytics(c, match_id, cur_row):
     da_h = int(cur_row.get("da_h") or 0)
     da_a = int(cur_row.get("da_a") or 0)
 
-    # 1. Yapisal Taban Tempo Hizi (Aksiyon / Dakika) -> Saman alevi ataklari eler
+    # 1. Yapisal Tempo Hizi (Aksiyon / Dakika)
     eff_min = max(1, cur_min)
-    act_h = tot_s_h + (box_h * 1.5) + (sot_h * 1.5) + cor_h + (da_h * 0.25)
-    act_a = tot_s_a + (box_a * 1.5) + (sot_a * 1.5) + cor_a + (da_a * 0.25)
+    act_h = tot_s_h + (box_h * 1.2) + (sot_h * 1.5) + cor_h + (da_h * 0.25)
+    act_a = tot_s_a + (box_a * 1.2) + (sot_a * 1.5) + cor_a + (da_a * 0.25)
     pace_h = act_h / eff_min
     pace_a = act_a / eff_min
     total_pace = round(pace_h + pace_a, 2)
 
     b10_ref = base10 if 'base10' in locals() and base10 else None
-    b10_s_h = int(b10_ref.get("tot_s_h") or 0) if b10_ref else tot_s_h
-    b10_s_a = int(b10_ref.get("tot_s_a") or 0) if b10_ref else tot_s_a
-    b10_box_h = int(b10_ref.get("box_h") or 0) if b10_ref else box_h
-    b10_box_a = int(b10_ref.get("box_a") or 0) if b10_ref else box_a
-    b10_cor_h = int(b10_ref.get("cor_h") or 0) if b10_ref else cor_h
-    b10_cor_a = int(b10_ref.get("cor_a") or 0) if b10_ref else cor_a
+    has_b10 = b10_ref is not None and int(b10_ref.get("minute") or 0) < cur_min
+    b10_s_h = int(b10_ref.get("tot_s_h") or 0) if has_b10 else tot_s_h
+    b10_s_a = int(b10_ref.get("tot_s_a") or 0) if has_b10 else tot_s_a
+    b10_box_h = int(b10_ref.get("box_h") or 0) if has_b10 else box_h
+    b10_box_a = int(b10_ref.get("box_a") or 0) if has_b10 else box_a
+    b10_cor_h = int(b10_ref.get("cor_h") or 0) if has_b10 else cor_h
+    b10_cor_a = int(b10_ref.get("cor_a") or 0) if has_b10 else cor_a
 
-    d10_act_h = (tot_s_h - b10_s_h) + (box_h - b10_box_h) + (cor_h - b10_cor_h)
-    d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a)
+    d10_act_h = (tot_s_h - b10_s_h) + (box_h - b10_box_h) + (cor_h - b10_cor_h) if has_b10 else 0
+    d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a) if has_b10 else 0
 
-    # 2. Ardisik 2 Tarama Teyidi (Onceki snapshot'ta da baski/tempo var miydi?)
+    # 2. Shutli Tarzi MFT Egri Kirilmasi & Dikey Sicrama Analizi
     prev_snap = dict(snaps[-2]) if ('snaps' in locals() and len(snaps) >= 2) else None
-    prev_ok = True if prev_snap is None else False
+    mft_slope = 0.0
+    prev_ok = True
     if prev_snap:
-        p_mft = float(prev_snap.get("mft_total") or 0)
-        p_act = (
-            int(prev_snap.get("tot_s_h") or 0) + int(prev_snap.get("tot_s_a") or 0)
-            + int(prev_snap.get("box_h") or 0) + int(prev_snap.get("box_a") or 0)
-            + int(prev_snap.get("cor_h") or 0) + int(prev_snap.get("cor_a") or 0)
-        )
-        p_min = max(1, int(prev_snap.get("minute") or 1))
-        prev_ok = (p_mft >= 76) or ((p_act / p_min) >= 0.38)
+        p_mft = float(prev_snap.get("mft_total") or 0.0)
+        mft_slope = round(mft_tot - p_mft, 1)
+        prev_ok = (p_mft >= 72) or (mft_slope >= 3.0)
+
+    # Shutli Dikey Kirilma: MFT Toplam >= 92 (veya Ort >= 46) ve egri +5 puan veya daha fazla yukari kirdiysa
+    mft_breakout = (mft_tot >= 92 or mft_avg >= 46.0) and (mft_slope >= 5.0) and (rel >= 82)
 
     h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
 
-    # SIKI KALITE SARTLARI: Anlik sicrama + Yapisal taban tempo + Guvenilirlik birlikte (AND) saglanmali
-    base_quality = (mft_tot >= 84 and rel >= 86 and total_pace >= 0.75 and prev_ok)
+    # DENGELI KALITE ESIGI VEYA SHUTLI DIKEY KIRILMA
+    base_quality = ((mft_tot >= 78 and rel >= 83 and total_pace >= 0.48 and prev_ok) or mft_breakout)
 
-    surge_h = (d10_h >= 0.22 or d10_act_h >= 3) and pace_h >= 0.42 and mft_h >= 46
-    surge_a = (d10_a >= 0.22 or d10_act_a >= 3) and pace_a >= 0.42 and mft_a >= 46
+    surge_h = (mft_h >= 42) and (
+        (d10_h >= 0.14 or d10_act_h >= 2 or mft_slope >= 2.0) or (mft_tot >= 88 and pace_h >= 0.30) or mft_breakout
+    )
+    surge_a = (mft_a >= 42) and (
+        (d10_a >= 0.14 or d10_act_a >= 2 or mft_slope >= 2.0) or (mft_tot >= 88 and pace_a >= 0.30) or mft_breakout
+    )
 
-    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 3)
+    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
 
-    # 1. PENCERE: ILK YARI GOL SINYALI (18' - 42')
-    if 18 <= cur_min <= 42 and cooldown_ok and base_quality:
-        if surge_h and (pace_h >= pace_a or mft_h >= mft_a):
+    # 1. PENCERE: ILK YARI GOL SINYALI (18' - 43')
+    if 18 <= cur_min <= 43 and cooldown_ok and base_quality:
+        if surge_h and (mft_h >= mft_a or pace_h > pace_a):
             high_pressure = 1
             signal_window = "1Y GOL"
             hp_side = "1Y • EV SAHİBİ"
@@ -443,10 +448,9 @@ def compute_xg_analytics(c, match_id, cur_row):
 
     # 2. PENCERE: IKINCI YARI GOL SINYALI (55' - 86' ARASI HERHANGI BIR DK)
     elif 55 <= cur_min <= 86 and cooldown_ok and base_quality:
-        # 2. yarida macin uyumasini engellemek icin 2Y xG >= 0.30 veya son 10dk >= 4 hucum aksiyonu zorunlu
-        h2_active = (h2_xg_sum >= 0.30) or ((d10_act_h + d10_act_a) >= 4)
+        h2_active = (h2_xg_sum >= 0.20) or ((d10_act_h + d10_act_a) >= 2) or (mft_tot >= 86 and total_pace >= 0.55) or mft_breakout
         if h2_active:
-            if surge_h and (pace_h >= pace_a or mft_h >= mft_a):
+            if surge_h and (mft_h >= mft_a or pace_h > pace_a):
                 high_pressure = 1
                 signal_window = "2Y GOL"
                 hp_side = "2Y • EV SAHİBİ"
@@ -455,7 +459,6 @@ def compute_xg_analytics(c, match_id, cur_row):
                 signal_window = "2Y GOL"
                 hp_side = "2Y • DEPLASMAN"
 
-    # Sadece kalici baski sartini saglayan maclar sinyal uretsin (gurultu elendi)
     sig_val = 1 if high_pressure == 1 else 0
 
     return {
@@ -465,6 +468,7 @@ def compute_xg_analytics(c, match_id, cur_row):
         "hp_side": hp_side,
         "signal_window": signal_window,
         "pace_total": total_pace,
+        "mft_slope": mft_slope,
         "xg_timeline": timeline if "timeline" in locals() else []
     }
 

@@ -467,7 +467,7 @@ function renderList() {
     const d10Val = m.hp_side === 'EV SAHİBİ' ? (m.d10_h || 0) : (m.d10_a || 0);
     return `
       <div class="card ${m.high_pressure === 1 ? 'hp-card' : (m.signal === 1 ? 'signal-card' : '')}" onclick="openDetailByIndex(${idx})">
-        ${m.high_pressure === 1 ? `<div class="hp-banner"><span>🔒 ${m.hp_side} • Tempo: ${m.pace_total || 0}/dk</span><span>10dk xG: +${Number(d10Val).toFixed(2)}</span></div>` : ''}
+        ${m.high_pressure === 1 ? `<div class="hp-banner"><span>🔒 ${m.hp_side} • Tempo: ${m.pace_total || 0}/dk ${m.mft_slope > 0 ? '• 📈 +' + m.mft_slope : ''}</span><span>10dk xG: +${Number(d10Val).toFixed(2)}</span></div>` : ''}
         <div class="card-top">
           <span>${m.league}</span>
           <span class="min-pill">${m.minute}'</span>
