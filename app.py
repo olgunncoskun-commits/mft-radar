@@ -279,15 +279,17 @@ def api_matches():
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
+        cutoff_ts = int(time.time()) - 180
         c.execute("""
             SELECT s.* FROM snapshots s
             INNER JOIN (
                 SELECT match_id, MAX(ts) AS max_ts
                 FROM snapshots
+                WHERE ts >= ?
                 GROUP BY match_id
             ) latest ON s.match_id = latest.match_id AND s.ts = latest.max_ts
             ORDER BY s.signal DESC, s.reliability DESC, s.mft_total DESC
-        """)
+        """, (cutoff_ts,))
         rows = [dict(r) for r in c.fetchall()]
         conn.close()
         return jsonify(rows)
