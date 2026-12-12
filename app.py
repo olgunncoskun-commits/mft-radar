@@ -490,29 +490,17 @@ def compute_xg_analytics(c, match_id, cur_row):
 
     cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
 
-    # 1. PENCERE: ILK YARI GOL SINYALI (18' - 43')
-    if 18 <= cur_min <= 43 and cooldown_ok and base_quality:
+    # KESINTISIZ GOL SINYALI PENCERESI (1Y / 2Y DK SINIRI KALDIRILDI: 10' - 82')
+    if 10 <= cur_min <= 82 and cooldown_ok and base_quality:
+        half_tag = "1Y" if cur_min <= 45 else "2Y"
         if (surge_h or sg_burst_h) and (mft_h >= mft_a or pace_h > pace_a):
             high_pressure = 1
-            signal_window = "1Y GOL"
-            hp_side = "1Y • EV SAHİBİ"
+            signal_window = f"{half_tag} GOL"
+            hp_side = f"{half_tag} • EV SAHİBİ"
         elif (surge_a or sg_burst_a):
             high_pressure = 1
-            signal_window = "1Y GOL"
-            hp_side = "1Y • DEPLASMAN"
-
-    # 2. PENCERE: IKINCI YARI GOL SINYALI (55' - 86' ARASI HERHANGI BIR DK)
-    elif 55 <= cur_min <= 86 and cooldown_ok and base_quality:
-        h2_active = (h2_xg_sum >= 0.18) or ((d10_act_h + d10_act_a) >= 2) or (mft_tot >= 85 and total_pace >= 0.50) or mft_breakout or sg_burst_h or sg_burst_a
-        if h2_active:
-            if (surge_h or sg_burst_h) and (mft_h >= mft_a or pace_h > pace_a):
-                high_pressure = 1
-                signal_window = "2Y GOL"
-                hp_side = "2Y • EV SAHİBİ"
-            elif (surge_a or sg_burst_a):
-                high_pressure = 1
-                signal_window = "2Y GOL"
-                hp_side = "2Y • DEPLASMAN"
+            signal_window = f"{half_tag} GOL"
+            hp_side = f"{half_tag} • DEPLASMAN"
 
     sig_val = 1 if high_pressure == 1 else 0
 
