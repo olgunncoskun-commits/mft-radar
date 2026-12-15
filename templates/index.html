@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b131e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="/static/manifest.json">
-  <title>MFT Radar</title>
+  <title>GOL RADAR</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -66,12 +66,141 @@
     .stat-labels { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; font-weight: 600; }
     .stat-labels span:nth-child(2) { color: #94a3b8; font-weight: 500; font-size: 11px; }
     canvas { max-height: 150px; }
+  
+    /* === 3D KABARTMALI & GOMMELI TEMA === */
+    body {
+      background: radial-gradient(circle at 50% 0%, #132238 0%, #09101a 65%, #060b12 100%) !important;
+    }
+    .header {
+      background: linear-gradient(180deg, #16263d 0%, #0e1827 100%) !important;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.22) !important;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+    }
+    .header h1 {
+      color: #38bdf8 !important;
+      text-shadow: 0 2px 6px rgba(56, 189, 248, 0.35), 0 -1px 0 rgba(0, 0, 0, 0.8) !important;
+      letter-spacing: 0.8px !important;
+    }
+    .sound-btn, .badge-live {
+      background: linear-gradient(180deg, #1b2d47 0%, #111d2e 100%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+    }
+    .sound-btn:active {
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75) !important;
+      transform: translateY(1px);
+    }
+    /* Gomme (Inset) Istatistik Cubugu */
+    .stats-bar, .summary-bar, [class*="hit"], [class*="isabet"] {
+      background: #0a111c !important;
+      border: 1px solid rgba(255, 255, 255, 0.05) !important;
+      box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+      border-radius: 14px !important;
+    }
+    /* Kabartmali Sekmeler & Basili Aktif Sekme */
+    .tab {
+      background: linear-gradient(180deg, #182940 0%, #101b2c 100%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.07) !important;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+      transition: all 0.18s ease !important;
+    }
+    .tab.active {
+      background: linear-gradient(180deg, #112238 0%, #183252 100%) !important;
+      border-color: rgba(56, 189, 248, 0.55) !important;
+      box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.75), 0 0 12px rgba(56, 189, 248, 0.2) !important;
+      transform: translateY(1px);
+    }
+    /* Kabartmali 3D Kartlar */
+    .card {
+      background: linear-gradient(165deg, #16253a 0%, #0f1928 100%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      border-top-color: rgba(255, 255, 255, 0.14) !important;
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+    }
+    .card:active {
+      transform: translateY(1px) scale(0.995);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.7), inset 0 2px 6px rgba(0, 0, 0, 0.6) !important;
+    }
+    .card.signal-card {
+      background: linear-gradient(165deg, #211c24 0%, #131826 55%, #0e1623 100%) !important;
+      border: 1px solid rgba(245, 158, 11, 0.45) !important;
+      border-top-color: rgba(251, 191, 36, 0.65) !important;
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.72), 0 0 16px rgba(245, 158, 11, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+    }
+    /* Gomme (Inset) Skor Kutusu ve Rozetler */
+    .score-box, .score, [class*="score"] {
+      background: #09101a !important;
+      border: 1px solid rgba(255, 255, 255, 0.06) !important;
+      box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+      border-radius: 12px !important;
+    }
+    .signal-banner, .sig-header, [class*="banner"] {
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    }
+
+  
+    /* === SİNYAL ÇERÇEVE HATTI (ULTRA: KIRMIZI | PREMİUM: MAVİ) === */
+    .card.ultra-card {
+      border: 2px solid #ef4444 !important;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.78), 0 0 18px rgba(239, 68, 68, 0.42), inset 0 1px 0 rgba(254, 202, 202, 0.25) !important;
+      background: linear-gradient(165deg, #28141c 0%, #141928 60%, #0e1623 100%) !important;
+    }
+    .card.ultra-card .hp-banner {
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.30), rgba(185, 28, 28, 0.22)) !important;
+      border: 1px solid rgba(248, 113, 113, 0.65) !important;
+      color: #fecaca !important;
+    }
+    .card.premium-card {
+      border: 2px solid #38bdf8 !important;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.78), 0 0 18px rgba(56, 189, 248, 0.38), inset 0 1px 0 rgba(186, 230, 253, 0.25) !important;
+      background: linear-gradient(165deg, #12243b 0%, #111b2c 60%, #0d1522 100%) !important;
+    }
+    .card.premium-card .hp-banner {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.26), rgba(2, 132, 199, 0.20)) !important;
+      border: 1px solid rgba(56, 189, 248, 0.6) !important;
+      color: #bae6fd !important;
+    }
+
+  
+    /* === YILDIZLI TAKİP SİSTEMİ === */
+    .card-top-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .star-btn {
+      background: #0a111c;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75);
+      color: #64748b;
+      width: 28px;
+      height: 24px;
+      border-radius: 8px;
+      font-size: 14px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .star-btn.starred {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.65);
+      background: rgba(251, 191, 36, 0.14);
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.28), inset 0 1px 0 rgba(254, 243, 199, 0.25);
+    }
+    .card.starred-card:not(.ultra-card):not(.premium-card) {
+      border-color: rgba(251, 191, 36, 0.55) !important;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.72), 0 0 14px rgba(251, 191, 36, 0.18), inset 0 1px 0 rgba(254, 243, 199, 0.15) !important;
+    }
+
   </style>
 </head>
 <body>
 
 <div class="header">
-  <h1>MFT RADAR</h1>
+  <h1 style="display:flex;align-items:center;gap:8px;"><img src="/static/icon.png?v=3" alt="Logo" style="width:28px;height:28px;border-radius:7px;object-fit:cover;border:1px solid rgba(16,185,129,0.5);" onerror="this.style.display='none'"><span>GOL RADAR</span></h1>
   <div class="header-right">
     <button class="sound-btn" id="notif-btn" type="button">🔔 Bildirim Aç</button>
     <span class="badge-live" id="count-badge">Yükleniyor...</span>
@@ -223,7 +352,7 @@ let hpAlertedIds = new Set();
 let swReg = null;
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(r => { swReg = r; }).catch(() => {});
+  navigator.serviceWorker.getRegistrations().then(regs => { regs.forEach(r => r.unregister()); });
 }
 
 function showToast(text) {
@@ -236,6 +365,7 @@ function showToast(text) {
 
 function sendPhoneNotification(title, body) {
   showToast(title + ' — ' + body);
+  return; // Bildirimler tek merkezden (Android Termux) bir kez gonderilir
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
     if (swReg && swReg.showNotification) {
@@ -279,20 +409,23 @@ document.getElementById('notif-btn').addEventListener('click', async function() 
     return;
   }
   if (Notification.permission === 'granted') {
-    updateNotifButtonUI();
-    sendPhoneNotification('MFT Radar', 'Telefon bildirimleri aktif ve çalışıyor!');
+    if (typeof updateNotifButtonUI === 'function') updateNotifButtonUI();
+    const _sigIcon = m.signal_tier === 'ULTRA' ? '👑' : (m.signal_tier === '1Y_ABLUKA' ? '⚡' : '💎');
+    const _sigTitle = `${_sigIcon} ${m.signal_window || 'PREMİUM SİNYAL'} • ${m.minute || 0}'`;
+    const _sigBody = `${m.home_team} - ${m.away_team}`;
+    sendPhoneNotification(_sigTitle, _sigBody);
     return;
   }
   if (Notification.permission === 'denied') {
-    updateNotifButtonUI();
+    if (typeof updateNotifButtonUI === 'function') updateNotifButtonUI();
     showToast('Chrome adres çubuğu solundaki ayar simgesinden Bildirimlere İzin Verin!');
     return;
   }
   try {
     const perm = await Notification.requestPermission();
-    updateNotifButtonUI();
+    if (typeof updateNotifButtonUI === 'function') updateNotifButtonUI();
     if (perm === 'granted') {
-      sendPhoneNotification('MFT Radar', 'Bildirim izni başarıyla açıldı!');
+      sendPhoneNotification('GOL RADAR', 'Bildirim izni başarıyla açıldı!');
     } else {
       showToast('Bildirim izni onaylanmadı.');
     }
@@ -349,127 +482,89 @@ try {
 } catch (e) {}
 async function fetchSignalStats() {
   try {
-    const res = await fetch('/api/signals_stats');
-    const st = await res.json();
-    document.getElementById('p-ratio').innerText = `${st.won_today}/${st.closed_today} (%${st.rate})`;
-    document.getElementById('p-active').innerText = st.active;
-    wonSignals = st.won_list || [];
-    let _persistedWon = new Set(JSON.parse(localStorage.getItem('mft_won_ids') || '[]').map(String));
-    wonSignals.forEach(w => {
-      const _wid = String(w.id);
-      if (!_persistedWon.has(_wid) && !knownWonIds.has(_wid)) {
-        if (_persistedWon.size > 0 || knownWonIds.size > 0) {
-          sendPhoneNotification(
-            '⚽ GOL GELDİ! (Başarılı Sinyal)',
-            `${w.home_team} ${w.goal_score} ${w.away_team} (Sinyal: ${w.sig_min}' → Gol: ${w.goal_min}')`
-          );
-        }
-        knownWonIds.add(_wid);
-        _persistedWon.add(_wid);
-        try { localStorage.setItem('mft_won_ids', JSON.stringify([..._persistedWon].slice(-300))); } catch (e) {}
-        try { localStorage.setItem('mft_won_ids', JSON.stringify([...knownWonIds].slice(-300))); } catch (e) {}
-      }
-    });
+    const r = await fetch('/api/signals_stats?_t=' + Date.now());
+    const d = await r.json();
+    const won = d.won_today ?? 0;
+    const closed = d.closed_today ?? 0;
+    const rate = closed > 0 ? Math.round((won / closed) * 100) : 0;
+    const active = d.active_cnt ?? d.active_today ?? 0;
+    const hEl = document.getElementById('p-ratio');
+    if (hEl) hEl.innerText = `${won}/${closed} (%${rate})`;
+    const aEl = document.getElementById('p-active');
+    if (aEl) aEl.innerText = active;
+    wonSignals = Array.isArray(d.won_list) ? d.won_list : [];
     if (currentFilter === 'won') renderList();
   } catch (e) {}
 }
 
-function switchSubTab(t) {
-  document.getElementById('st-mft').classList.toggle('active', t === 'mft');
-  document.getElementById('st-xg').classList.toggle('active', t === 'xg');
-  document.getElementById('view-mft').style.display = t === 'mft' ? 'block' : 'none';
-  document.getElementById('view-xg').style.display = t === 'xg' ? 'block' : 'none';
-}
-
 async function fetchMatches() {
   try {
-    const res = await fetch('/api/matches');
-    const data = await res.json();
-    if (!Array.isArray(data)) {
-      document.getElementById('count-badge').innerText = 'Veri Bekleniyor';
-      return;
-    }
-    allMatches = data;
-    const sigMatches = allMatches.filter(m => m.signal === 1 || m.high_pressure === 1);
-    document.getElementById('count-badge').innerText = `${sigMatches.length} Sinyal / ${allMatches.length} Maç`;
+    const r = await fetch('/api/matches?_t=' + Date.now(), { cache: 'no-store' });
+    const data = await r.json();
+    allMatches = Array.isArray(data) ? data : (data.matches || []);
+    const sigCnt = allMatches.filter(m => m.signal === 1 || m.high_pressure === 1).length;
+    const badge = document.getElementById('status-badge') || document.querySelector('.badge-live');
+    if (badge) badge.innerText = `${sigCnt} Sinyal / ${allMatches.length} Maç`;
 
-    let newHpMatches = [];
-    let newSigMatches = [];
     allMatches.forEach(m => {
-      if (m.high_pressure === 1 && !hpAlertedIds.has(m.match_id)) {
-        hpAlertedIds.add(m.match_id);
-        alertedIds.add(m.match_id);
+      if ((m.high_pressure === 1 || m.signal === 1) && !alertedIds.has(String(m.match_id))) {
+        alertedIds.add(String(m.match_id));
         saveAlertedIds();
-        newHpMatches.push(m);
-      } else if (m.signal === 1 && !alertedIds.has(m.match_id)) {
-        alertedIds.add(m.match_id);
-        saveAlertedIds();
-        newSigMatches.push(m);
+        if (soundEnabled) {
+          if (m.high_pressure === 1) playHighPressureAlarm();
+          else playBeep();
+        }
+        sendPhoneNotification(
+          `${m.signal_window || 'MFT SİNYAL'} • ${m.home_team} - ${m.away_team}`,
+          `Dk ${m.minute}' | Skor: ${m.home_score}-${m.away_score} | ${m.hp_side || ''}`
+        );
       }
     });
 
-    if (newHpMatches.length > 0) {
-      if (soundEnabled) playHighPressureAlarm();
-      newHpMatches.forEach((m, i) => {
-        setTimeout(() => {
-          sendPhoneNotification(
-            `🔒 ${m.signal_window || 'GOL SİNYALİ'} (${m.hp_side})`,
-            `${m.home_team} ${m.home_score}-${m.away_score} ${m.away_team} (${m.minute}') - ${m.hp_side}`
-          );
-        }, i * 700);
-      });
-    }
-    if (newSigMatches.length > 0) {
-      if (newHpMatches.length === 0 && soundEnabled) playBeep();
-      newSigMatches.forEach((m, i) => {
-        setTimeout(() => {
-          sendPhoneNotification(
-            '⚡ YENİ GOL SİNYALİ!',
-            `${m.home_team} ${m.home_score}-${m.away_score} ${m.away_team} (${m.minute}') - %${m.reliability}`
-          );
-        }, (newHpMatches.length + i) * 700);
-      });
-    }
-
-    renderList();
-  } catch (e) {
-    document.getElementById('count-badge').innerText = 'Bağlantı Deneniyor...';
-  }
+    if (currentFilter !== 'won') renderList();
+  } catch (e) {}
 }
 
 function renderList() {
   const list = document.getElementById('match-list');
-  if (currentFilter === 'won') {
+    if (currentFilter === 'won') {
     if (wonSignals.length === 0) {
-      list.innerHTML = `<div style="text-align:center;color:#64748b;padding:40px 10px;font-size:13px;">Henüz tamamlanan başarılı sinyal yok. Aktif sinyallerde gol geldiğinde otomatik buraya düşecek!</div>`;
+      list.innerHTML = `<div style="text-align:center;color:#64748b;padding:40px 10px;font-size:13px;">Henüz sonuçlanan sinyal yok. Sinyal verilen maçlar gol geldiğinde Başarılı, maç bittiğinde Başarısız olarak sırayla buraya düşecek!</div>`;
       return;
     }
-    list.innerHTML = wonSignals.map(w => `
-      <div class="card" style="border-color:#10b981;background:linear-gradient(145deg,#0f2922,#121e2e);">
-        <div class="hp-banner" style="background:rgba(16,185,129,0.2);border-color:#10b981;color:#6ee7b7;">
-          <span>✅ BAŞARILI GOL SİNYALİ (${w.hp_side})</span>
-          <span>Sinyal: ${w.sig_min}' → Gol: ${w.goal_min}'</span>
+    list.innerHTML = wonSignals.map((w, idx) => {
+      const isWon = w.status === 'WON';
+      const borderCol = isWon ? '#10b981' : '#ef4444';
+      const bgGrad = isWon ? 'linear-gradient(145deg,#0f2922,#121e2e)' : 'linear-gradient(145deg,#2a1218,#121e2e)';
+      const bannerBg = isWon ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.18)';
+      const textCol = isWon ? '#6ee7b7' : '#fca5a5';
+      const tierIcon = w.signal_tier === 'ULTRA' ? '👑' : (w.signal_tier === '1Y_ABLUKA' ? '⚡' : '💎');
+      const statusBadge = isWon ? '✅ BAŞARILI' : '❌ BAŞARISIZ';
+      const rightMin = isWon ? `Sinyal: ${w.sig_min}' → Gol: ${w.goal_min}'` : `Sinyal: ${w.sig_min}' → MS`;
+      return `
+      <div class="card" style="border-color:${borderCol};background:${bgGrad};">
+        <div class="hp-banner" style="background:${bannerBg};border-color:${borderCol};color:${textCol};">
+          <span>#${wonSignals.length - idx} ${statusBadge} • ${tierIcon} ${w.signal_window || 'PREMİUM SİNYAL'}</span>
+          <span>${rightMin}</span>
         </div>
         <div class="card-top">
           <span>${w.league}</span>
-          <span class="min-pill">${w.goal_min}'</span>
+          <span class="min-pill">${isWon ? (w.goal_min + "'") : 'MS'}</span>
         </div>
         <div class="teams">
           <span style="flex:1;">${w.home_team}</span>
-          <span class="score" style="border-color:#10b981;color:#10b981;">${w.goal_score}</span>
+          <span class="score" style="border-color:${borderCol};color:${isWon ? '#10b981' : '#f87171'};">${w.goal_score || w.sig_score}</span>
           <span style="flex:1;text-align:right;">${w.away_team}</span>
         </div>
         <div class="metrics-row">
-          <span style="color:#94a3b8;">Sinyal Anı Skor: <b>${w.sig_score}</b></span>
-          <span style="color:#10b981;font-weight:700;">+1 GOL YAKALANDI</span>
+          <span style="color:#94a3b8;">Sinyal Anı Skor: <b>${w.sig_score}</b> (${w.hp_side})</span>
+          <span style="color:${isWon ? '#10b981' : '#f87171'};font-weight:700;">${isWon ? '+1 GOL YAKALANDI' : 'GOL GELMEDİ'}</span>
         </div>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
     return;
   }
-  const filtered = currentFilter === 'sig'
-    ? allMatches.filter(m => m.signal === 1 || m.high_pressure === 1)
-    : allMatches;
+  const filtered = getOrderedMatches();
 
   if (filtered.length === 0) {
     list.innerHTML = `<div style="text-align:center;color:#64748b;padding:40px 10px;font-size:13px;">${currentFilter === 'sig' ? 'Şu an eşiği geçen sinyal yok. Tüm Canlı Maçlar sekmesinden anlık maçları izleyebilirsin.' : 'Canlı maç verisi bekleniyor...'}</div>`;
@@ -477,13 +572,16 @@ function renderList() {
   }
 
   list.innerHTML = filtered.map((m, idx) => {
-    const d10Val = m.hp_side === 'EV SAHİBİ' ? (m.d10_h || 0) : (m.d10_a || 0);
+    const d10Val = (m.hp_side || '').includes('EV SAHİBİ') ? (m.d10_h || 0) : (m.d10_a || 0);
     return `
-      <div class="card ${m.high_pressure === 1 ? 'hp-card' : (m.signal === 1 ? 'signal-card' : '')}" onclick="openDetailByIndex(${idx})">
-        ${m.high_pressure === 1 ? `<div class="hp-banner"><span>🔒 ${m.hp_side} • Tempo: ${m.pace_total || 0}/dk ${m.mft_slope > 0 ? '• 📈 +' + m.mft_slope : ''}</span><span>10dk xG: +${Number(d10Val).toFixed(2)}</span></div>` : ''}
+      <div class="card ${m.high_pressure === 1 ? (m.signal_tier === 'ULTRA' ? 'hp-card ultra-card' : 'hp-card premium-card') : (m.signal === 1 ? 'signal-card premium-card' : '')} ${isStarredMatch(m) ? 'starred-card' : ''}" onclick="openDetailByIndex(${idx})">
+        ${m.high_pressure === 1 ? `<div class="hp-banner" style="${m.signal_tier === 'ULTRA' ? 'background:linear-gradient(90deg,rgba(245,158,11,0.28),rgba(234,88,12,0.22));border-color:rgba(251,191,36,0.65);color:#fde68a;' : (m.signal_tier === '1Y_ABLUKA' ? 'background:linear-gradient(90deg,rgba(6,182,212,0.26),rgba(14,165,233,0.20));border-color:rgba(34,211,238,0.65);color:#a5f3fc;' : '')}"><span>${m.signal_tier === 'ULTRA' ? '👑' : (m.signal_tier === '1Y_ABLUKA' ? '⚡' : '💎')} <strong>${m.signal_window || 'PREMİUM SİNYAL'}</strong> • ${m.hp_side} • Tempo: ${m.pace_total || 0}/dk ${m.mft_slope > 0 ? '• 📈 +' + m.mft_slope : ''}</span><span>${Number(d10Val) > 0 ? '10dk xG: +' + Number(d10Val).toFixed(2) : 'Baskı: %' + (m.conf || 90)}</span></div>` : ''}
         <div class="card-top">
           <span>${m.league}</span>
-          <span class="min-pill">${m.minute}'</span>
+          <div class="card-top-right">
+            <button type="button" class="star-btn ${isStarredMatch(m) ? 'starred' : ''}" onclick="toggleStarMatch(event, '${getMatchKey(m)}')" title="Takibe Al">${isStarredMatch(m) ? '★' : '☆'}</button>
+            <span class="min-pill">${m.minute_text || (m.minute + "'")}</span>
+          </div>
         </div>
         <div class="teams">
           <span style="flex:1;">${m.home_team}</span>
@@ -499,10 +597,46 @@ function renderList() {
   }).join('');
 }
 
-function openDetailByIndex(idx) {
-  const filtered = currentFilter === 'sig'
+const STAR_STORAGE_KEY = 'gol_radar_starred_v1';
+let starredSet = new Set(JSON.parse(localStorage.getItem(STAR_STORAGE_KEY) || '[]'));
+
+function getMatchKey(m) {
+  return String(m.match_id || m.id || ((m.home_team || '') + '_' + (m.away_team || '')));
+}
+
+function isStarredMatch(m) {
+  return starredSet.has(getMatchKey(m));
+}
+
+function toggleStarMatch(ev, key) {
+  ev.stopPropagation();
+  if (starredSet.has(key)) {
+    starredSet.delete(key);
+  } else {
+    starredSet.add(key);
+  }
+  localStorage.setItem(STAR_STORAGE_KEY, JSON.stringify(Array.from(starredSet)));
+  if (typeof renderList === 'function') renderList();
+  else if (typeof renderMatches === 'function') renderMatches();
+}
+
+function getOrderedMatches() {
+  const base = currentFilter === 'sig'
     ? allMatches.filter(m => m.signal === 1 || m.high_pressure === 1)
-    : allMatches;
+    : allMatches.slice();
+  return base.map((m, origIdx) => ({ m, origIdx })).sort((a, b) => {
+    const sigA = (a.m.high_pressure === 1 || a.m.signal === 1) ? 1 : 0;
+    const sigB = (b.m.high_pressure === 1 || b.m.signal === 1) ? 1 : 0;
+    if (sigA !== sigB) return sigB - sigA;
+    const starA = isStarredMatch(a.m) ? 1 : 0;
+    const starB = isStarredMatch(b.m) ? 1 : 0;
+    if (starA !== starB) return starB - starA;
+    return a.origIdx - b.origIdx;
+  }).map(x => x.m);
+}
+
+function openDetailByIndex(idx) {
+  const filtered = getOrderedMatches();
   if (filtered[idx]) openDetail(filtered[idx]);
 }
 
@@ -529,7 +663,7 @@ function statBarHtml(label, h, a, suffix = '') {
 
 async function openDetail(m) {
   document.getElementById('detail-modal').style.display = 'block';
-  document.getElementById('d-min').innerText = m.minute + "'";
+  document.getElementById('d-min').innerText = m.minute_text || (m.minute + "'");
   document.getElementById('d-home').innerText = m.home_team;
   document.getElementById('d-away').innerText = m.away_team;
   document.getElementById('d-score').innerText = `${m.home_score} - ${m.away_score}`;
@@ -648,11 +782,24 @@ function closeModal() {
   document.getElementById('detail-modal').style.display = 'none';
 }
 
-updateNotifButtonUI();
+if (typeof updateNotifButtonUI === 'function') updateNotifButtonUI();
 fetchMatches();
 fetchSignalStats();
-setInterval(fetchMatches, 15000);
-setInterval(fetchSignalStats, 15000);
+setInterval(fetchMatches, 6000);
+setInterval(fetchSignalStats, 6000);
+
+window.switchSubTab = function(tab) {
+  var isXg = (tab === 'xg');
+  var vMft = document.getElementById('view-mft');
+  var vXg = document.getElementById('view-xg');
+  var bMft = document.getElementById('st-mft');
+  var bXg = document.getElementById('st-xg');
+  if (vMft) vMft.style.display = isXg ? 'none' : 'block';
+  if (vXg) vXg.style.display = isXg ? 'block' : 'none';
+  if (bMft) bMft.classList.toggle('active', !isXg);
+  if (bXg) bXg.classList.toggle('active', isXg);
+};
+
 </script>
 </body>
 </html>

@@ -41,7 +41,7 @@ _enable_wal()
 
 import threading
 import requests
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Flask, render_template, jsonify
 
 app = Flask(__name__)
@@ -66,6 +66,7 @@ def init_db():
             home_team TEXT,
             away_team TEXT,
             league TEXT,
+            minute_text TEXT,
             home_score INTEGER,
             away_score INTEGER,
             xg_h REAL,
@@ -131,13 +132,17 @@ def parse_fs_feed(raw_text):
                     elapsed = max(1, int((now_ts - start_ts) / 60))
                     if status_code == "13":
                         minute = min(90, 45 + elapsed)
-                    elif status_code == "38":
+                        minute_text = f"{minute}'"
+                    elif status_code in ("38", "46") or elapsed >= 46:
                         minute = 45
+                        minute_text = "İY"
                     else:
                         minute = min(45, elapsed)
+                        minute_text = f"{minute}'"
                     matches.append({
                         "id": m_id, "home": home, "away": away,
-                        "league": league, "hs": hs, "as": as_, "minute": minute
+                        "league": league, "hs": hs, "as": as_,
+                        "minute": minute, "minute_text": minute_text
                     })
                 except:
                     continue
@@ -154,7 +159,7 @@ def get_fs_stats(match_id):
     r = None
     for h in hosts:
         try:
-            cand = requests.get(f"{h}/2/x/feed/df_st_1_{match_id}", headers=HEADERS, timeout=7)
+            cand = requests.get(f"{h}/2/x/feed/df_st_1_{match_id}?_t={int(time.time()*1000)}", headers={**HEADERS, "Cache-Control": "no-cache", "Pragma": "no-cache"}, timeout=7)
             if cand.status_code == 200 and len(cand.text) >= 20:
                 r = cand
                 break
@@ -204,11 +209,56 @@ def get_fs_stats(match_id):
         pass
     return stats
 
+
+def fast_score_loop():
+    while True:
+        try:
+            r = None
+            for h in ["https://global.flashscore.ninja", "https://d.flashscore.ninja", "https://2.flashscore.ninja"]:
+                try:
+                    cand = requests.get(
+                        f"{h}/2/x/feed/f_1_0_3_en_1?_t={int(time.time()*1000)}",
+                        headers={**HEADERS, "Cache-Control": "no-cache", "Pragma": "no-cache"},
+                        timeout=6,
+                    )
+                    if cand.status_code == 200 and len(cand.text) > 50:
+                        r = cand
+                        break
+                except Exception:
+                    continue
+            if r is not None:
+                live_list = parse_fs_feed(r.text)
+                if live_list:
+                    conn = sqlite3.connect("mft_data.db", timeout=10)
+                    c = conn.cursor()
+                    now_ts = int(time.time())
+                    for m in live_list:
+                        mid = m.get("match_id")
+                        if not mid:
+                            continue
+                        hs = int(m.get("home_score") or 0)
+                        as_ = int(m.get("away_score") or 0)
+                        mn = int(m.get("minute") or 0)
+                        mt = str(m.get("minute_text") or "")
+                        c.execute(
+                            """
+                            UPDATE snapshots
+                            SET home_score = ?, away_score = ?, minute = ?, minute_text = ?, ts = ?
+                            WHERE id = (SELECT MAX(id) FROM snapshots WHERE match_id = ?)
+                            """,
+                            (hs, as_, mn, mt, now_ts, mid),
+                        )
+                    conn.commit()
+                    conn.close()
+        except Exception:
+            pass
+        time.sleep(5)
+
 def run_cycle():
     r = None
     for h in ["https://global.flashscore.ninja", "https://d.flashscore.ninja", "https://2.flashscore.ninja"]:
         try:
-            cand = requests.get(f"{h}/2/x/feed/f_1_0_3_en_1", headers=HEADERS, timeout=10)
+            cand = requests.get(f"{h}/2/x/feed/f_1_0_3_en_1?_t={int(time.time()*1000)}", headers={**HEADERS, "Cache-Control": "no-cache", "Pragma": "no-cache"}, timeout=10)
             if cand.status_code == 200 and len(cand.text) > 50:
                 r = cand
                 break
@@ -230,9 +280,20 @@ def run_cycle():
     c = conn.cursor()
     now_ts = int(time.time())
 
-    for m in matches:
-        st = get_fs_stats(m["id"])
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as _pool:
+        _stats_list = list(_pool.map(lambda _m: get_fs_stats(_m["id"]), matches))
+
+    live_ids = {str(m["id"]) for m in matches}
+    # Canli listeden cikan (biten) maclari aninda MS olarak isaretle
+    c.execute("SELECT DISTINCT match_id FROM snapshots WHERE ts >= ? AND (minute_text IS NULL OR minute_text != 'MS')", (now_ts - 600,))
+    for (_old_mid,) in c.fetchall():
+        if str(_old_mid) not in live_ids:
+            c.execute("UPDATE snapshots SET minute_text = 'MS', minute = 90 WHERE match_id = ? AND ts >= ?", (str(_old_mid), now_ts - 600))
+
+    for m, st in zip(matches, _stats_list):
         minute = m["minute"]
+        m_txt = m.get("minute_text") or ("90+'" if minute >= 90 else f"{minute}'")
 
         if not st["has_data"]:
             xg_comp_h = xg_comp_a = mom_comp_h = mom_comp_a = tempo_h = tempo_a = 0.0
@@ -279,20 +340,22 @@ def run_cycle():
                 advantage = "DEPLASMAN"
 
             rel = int(min(96, max(45, 52 + (diff * 1.4) + (max(xg_delta_h, xg_delta_a) * 0.8) + (8 if minute >= 65 else 0))))
-            signal = 1 if (mft_total >= 55 and diff >= 9 and rel >= 76 and 20 <= minute <= 85) else 0
+            goal_gap = abs(int(m["hs"]) - int(m["as"]))
+            fresh_ok = (goal_gap <= 1) or (max(xg_delta_h, xg_delta_a) >= 2.8 and max(mom_delta_h, mom_delta_a) >= 1.5 and max(st["xg_h"], st["xg_a"]) >= 1.1)
+            signal = 1 if (mft_total >= 58 and diff >= 10 and rel >= 78 and 20 <= minute <= 82 and fresh_ok) else 0
 
         c.execute('''
             INSERT INTO snapshots (
-                match_id, ts, minute, home_team, away_team, league,
+                match_id, ts, minute, minute_text, home_team, away_team, league,
                 home_score, away_score, xg_h, xg_a, mom_h, mom_a,
                 tempo_h, tempo_a, mft_h, mft_a, mft_total,
                 xg_delta_h, xg_delta_a, mom_delta_h, mom_delta_a,
                 reliability, advantage, signal,
                 raw_xg_h, raw_xg_a, pos_h, pos_a, tot_s_h, tot_s_a,
                 sot_h, sot_a, box_h, box_a, cor_h, cor_a, da_h, da_a
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ''', (
-            m["id"], now_ts, minute, m["home"], m["away"], m["league"],
+            m["id"], now_ts, minute, m_txt, m["home"], m["away"], m["league"],
             m["hs"], m["as"], xg_comp_h, xg_comp_a, mom_comp_h, mom_comp_a,
             tempo_h, tempo_a, mft_h, mft_a, mft_total,
             xg_delta_h, xg_delta_a, mom_delta_h, mom_delta_a,
@@ -302,11 +365,15 @@ def run_cycle():
             st["box_h"], st["box_a"], st["cor_h"], st["cor_a"],
             st["da_h"], st["da_a"]
         ))
-        time.sleep(0.08)
 
     c.execute("DELETE FROM snapshots WHERE ts < ?", (now_ts - 10800,))
     conn.commit()
     conn.close()
+    try:
+        with app.test_request_context('/api/matches'):
+            api_matches()
+    except Exception as _bg_e:
+        print("BG_SYNC_ERR:", _bg_e)
 
 def background_worker():
     init_db()
@@ -315,7 +382,7 @@ def background_worker():
             run_cycle()
         except Exception as e:
             print("Worker hata:", e)
-        time.sleep(55)
+        time.sleep(10)
 
 init_db()
 threading.Thread(target=background_worker, daemon=True).start()
@@ -352,18 +419,21 @@ def ping():
 
 def compute_xg_analytics(c, match_id, cur_row):
     try:
-        c.execute("""
-            SELECT ts, minute, home_score, away_score, raw_xg_h, raw_xg_a, mom_h, mom_a
+        raw_c = c.connection.cursor()
+        raw_c.row_factory = None
+        raw_c.execute("""
+            SELECT ts, minute, home_score, away_score,
+                   COALESCE(raw_xg_h, 0), COALESCE(raw_xg_a, 0),
+                   COALESCE(mom_h, 0), COALESCE(mom_a, 0)
             FROM snapshots
-            WHERE match_id = ?
+            WHERE CAST(match_id AS TEXT) = ?
             ORDER BY ts ASC
-        """, (match_id,))
-        rows = c.fetchall()
+        """, (str(match_id),))
+        rows = raw_c.fetchall()
     except Exception:
         rows = []
 
-    now_ts = cur_row.get("ts", int(time.time()))
-    cur_min = cur_row.get("minute", 0)
+    cur_min = int(cur_row.get("minute") or 0)
     tot_h = float(cur_row.get("raw_xg_h") or 0.0)
     tot_a = float(cur_row.get("raw_xg_a") or 0.0)
     cur_hs = int(cur_row.get("home_score") or 0)
@@ -371,18 +441,22 @@ def compute_xg_analytics(c, match_id, cur_row):
 
     if not rows:
         return {
-            "h1_xg_h": tot_h, "h1_xg_a": tot_a, "h2_xg_h": 0.0, "h2_xg_a": 0.0,
-            "cyc15_h": 0.0, "cyc15_a": 0.0, "d10_h": 0.0, "d10_a": 0.0,
-            "ng_mins": cur_min, "ng_xg_h": tot_h, "ng_xg_a": tot_a,
+            "h1_xg_h": round(tot_h, 2), "h1_xg_a": round(tot_a, 2),
+            "h2_xg_h": 0.0, "h2_xg_a": 0.0,
+            "cyc15_h": round(tot_h, 2), "cyc15_a": round(tot_a, 2),
+            "d10_h": 0.0, "d10_a": 0.0,
+            "ng_mins": cur_min, "ng_xg_h": round(tot_h, 2), "ng_xg_a": round(tot_a, 2),
             "d5_h": 0.0, "d5_a": 0.0, "high_pressure": 0, "hp_side": "",
             "xg_timeline": [{"m": cur_min, "h": round(tot_h, 2), "a": round(tot_a, 2)}]
         }
+
+    now_ts = int(rows[-1][0] or cur_row.get("ts") or int(time.time()))
 
     # 1. Yari / 2. Yari xG ayrimi
     ht_h, ht_a = tot_h, tot_a
     if cur_min > 45:
         for r in rows:
-            if r[1] >= 45:
+            if int(r[1] or 0) >= 45:
                 ht_h = float(r[4] or 0.0)
                 ht_a = float(r[5] or 0.0)
                 break
@@ -391,153 +465,98 @@ def compute_xg_analytics(c, match_id, cur_row):
     h2_xg_h = round(max(0.0, tot_h - ht_h), 2) if cur_min > 45 else 0.0
     h2_xg_a = round(max(0.0, tot_a - ht_a), 2) if cur_min > 45 else 0.0
 
-    def get_delta(sec_back):
+    def get_xg_delta(sec_back, min_back):
         target_ts = now_ts - sec_back
+        target_min = max(0, cur_min - min_back)
         base = rows[0]
         for r in rows:
-            if r[0] <= target_ts:
+            if int(r[0] or 0) <= target_ts or int(r[1] or 0) <= target_min:
                 base = r
             else:
                 break
-        if now_ts - rows[0][0] < 45:
-            return 0.0, 0.0, 0.0, 0.0
-        dx_h = max(0.0, tot_h - float(base[4] or 0.0))
-        dx_a = max(0.0, tot_a - float(base[5] or 0.0))
-        dm_h = max(0.0, float(cur_row.get("mom_h") or 0.0) - float(base[6] or 0.0))
-        dm_a = max(0.0, float(cur_row.get("mom_a") or 0.0) - float(base[7] or 0.0))
-        return round(dx_h, 2), round(dx_a, 2), round(dm_h, 1), round(dm_a, 1)
+        return round(max(0.0, tot_h - float(base[4] or 0.0)), 2), round(max(0.0, tot_a - float(base[5] or 0.0)), 2)
 
-    cyc15_h, cyc15_a, _, _ = get_delta(900)
-    d10_h, d10_a, dm10_h, dm10_a = get_delta(600)
-    d5_h, d5_a, dm5_h, dm5_a = get_delta(300)
+    cyc15_h, cyc15_a = get_xg_delta(900, 15)
+    d10_h, d10_a = get_xg_delta(600, 10)
+    d5_h, d5_a = get_xg_delta(300, 5)
 
-    # Sonraki Gol (Son golden sonraki pencere)
-    last_goal_row = None
-    for r in rows:
-        if int(r[2] or 0) == cur_hs and int(r[3] or 0) == cur_as:
-            last_goal_row = r
+    # Son golden sonraki xG ve dakika
+    ng_base = rows[0]
+    for r in reversed(rows):
+        if int(r[2] or 0) != cur_hs or int(r[3] or 0) != cur_as:
             break
+        ng_base = r
+    ng_mins = max(0, cur_min - int(ng_base[1] or 0)) if (cur_hs + cur_as) > 0 else cur_min
+    ng_xg_h = round(max(0.0, tot_h - float(ng_base[4] or 0.0)), 2) if (cur_hs + cur_as) > 0 else round(tot_h, 2)
+    ng_xg_a = round(max(0.0, tot_a - float(ng_base[5] or 0.0)), 2) if (cur_hs + cur_as) > 0 else round(tot_a, 2)
 
-    if last_goal_row and (cur_hs > 0 or cur_as > 0):
-        ng_mins = max(0, cur_min - int(last_goal_row[1] or 0))
-        ng_xg_h = round(max(0.0, tot_h - float(last_goal_row[4] or 0.0)), 2)
-        ng_xg_a = round(max(0.0, tot_a - float(last_goal_row[5] or 0.0)), 2)
-    else:
-        ng_mins = cur_min
-        ng_xg_h = round(tot_h, 2)
-        ng_xg_a = round(tot_a, 2)
+    # Basamakli xG zaman cizelgesi (dakika bazli tekillestirilmis)
+    by_min = {}
+    for r in rows:
+        m_val = int(r[1] or 0)
+        by_min[m_val] = {"m": m_val, "h": round(float(r[4] or 0.0), 2), "a": round(float(r[5] or 0.0), 2)}
+    by_min[cur_min] = {"m": cur_min, "h": round(tot_h, 2), "a": round(tot_a, 2)}
+    xg_timeline = [by_min[k] for k in sorted(by_min.keys())]
 
-    # 5dk Delta Sonraki Gol penceresini asmasin
-    d5_h = min(d5_h, ng_xg_h)
-    d5_a = min(d5_a, ng_xg_a)
+    # 1Y Abluka Sinyali (15'-37' arasi erken tek tarafli baski + isabetli sut + xG)
+    mft_h_v = float(cur_row.get("mft_h") or 0.0)
+    mft_a_v = float(cur_row.get("mft_a") or 0.0)
+    sot_h_v = int(cur_row.get("sot_h") or 0)
+    sot_a_v = int(cur_row.get("sot_a") or 0)
+    rel_v = int(cur_row.get("reliability") or 0)
+    slope_h = round(float(cur_row.get("xg_delta_h") or 0) + float(cur_row.get("mom_delta_h") or 0), 1)
+    slope_a = round(float(cur_row.get("xg_delta_a") or 0) + float(cur_row.get("mom_delta_a") or 0), 1)
+    pace_tot = round((float(cur_row.get("tempo_h") or 0) + float(cur_row.get("tempo_a") or 0)) / 14.0, 2)
 
-    # Yuksek Gol Baskisi ("Gol Geldi Gelecek") Tespiti (Shutli MFT + xG + Momentum hibrit esik)
-    # --- YAPISAL VE SONMEYEN GOL BASKISI MOTORU (V4.4 SHUTLI SG xG PATLAMASI + KALICI TEMPO) ---
-    high_pressure = 0
-    hp_side = ""
-    signal_window = ""
-
-    mft_h = float(cur_row.get("mft_h") or 0.0)
-    mft_a = float(cur_row.get("mft_a") or 0.0)
-    mft_tot = float(cur_row.get("mft_total") or 0.0)
-    mft_avg = round(mft_tot / 2.0, 1)
-    rel = int(cur_row.get("reliability") or 0)
-
-    tot_s_h = int(cur_row.get("tot_s_h") or 0)
-    tot_s_a = int(cur_row.get("tot_s_a") or 0)
-    sot_h = int(cur_row.get("sot_h") or 0)
-    sot_a = int(cur_row.get("sot_a") or 0)
-    box_h = int(cur_row.get("box_h") or 0)
-    box_a = int(cur_row.get("box_a") or 0)
-    cor_h = int(cur_row.get("cor_h") or 0)
-    cor_a = int(cur_row.get("cor_a") or 0)
-    da_h = int(cur_row.get("da_h") or 0)
-    da_a = int(cur_row.get("da_a") or 0)
-
-    # 1. Yapisal Tempo Hizi (Aksiyon / Dakika)
-    eff_min = max(1, cur_min)
-    act_h = tot_s_h + (box_h * 1.2) + (sot_h * 1.5) + cor_h + (da_h * 0.25)
-    act_a = tot_s_a + (box_a * 1.2) + (sot_a * 1.5) + cor_a + (da_a * 0.25)
-    pace_h = act_h / eff_min
-    pace_a = act_a / eff_min
-    total_pace = round(pace_h + pace_a, 2)
-
-    b10_ref = base10 if 'base10' in locals() and base10 else None
-    has_b10 = b10_ref is not None and int(b10_ref.get("minute") or 0) < cur_min
-    b10_s_h = int(b10_ref.get("tot_s_h") or 0) if has_b10 else tot_s_h
-    b10_s_a = int(b10_ref.get("tot_s_a") or 0) if has_b10 else tot_s_a
-    b10_box_h = int(b10_ref.get("box_h") or 0) if has_b10 else box_h
-    b10_box_a = int(b10_ref.get("box_a") or 0) if has_b10 else box_a
-    b10_cor_h = int(b10_ref.get("cor_h") or 0) if has_b10 else cor_h
-    b10_cor_a = int(b10_ref.get("cor_a") or 0) if has_b10 else cor_a
-
-    d10_act_h = (tot_s_h - b10_s_h) + (box_h - b10_box_h) + (cor_h - b10_cor_h) if has_b10 else 0
-    d10_act_a = (tot_s_a - b10_s_a) + (box_a - b10_box_a) + (cor_a - b10_cor_a) if has_b10 else 0
-
-    # 5dk Delta xG kontrolu (varsa d5_h / d5_a kullan)
-    d5_xg_h = float(cur_row.get("d5_h") or 0.0)
-    d5_xg_a = float(cur_row.get("d5_a") or 0.0)
-
-    # 2. Shutli Tarzi MFT Egri Kirilmasi & Dikey Sicrama Analizi
-    prev_snap = dict(snaps[-2]) if ('snaps' in locals() and len(snaps) >= 2) else None
-    mft_slope = 0.0
-    prev_ok = True
-    if prev_snap:
-        p_mft = float(prev_snap.get("mft_total") or 0.0)
-        mft_slope = round(mft_tot - p_mft, 1)
-        prev_ok = (p_mft >= 70) or (mft_slope >= 2.5)
-
-    # Shutli Dikey Kirilma (MFT >= 90 ve egri +5 puan yukari kirdiysa)
-    mft_breakout = (mft_tot >= 90 or mft_avg >= 45.0) and (mft_slope >= 5.0) and (rel >= 80)
-
-    # Shutli "Sonraki Gol (SG) Kisa Pencere Patlamasi":
-    # Genel tempo orta/dusuk (0.40+) olsa bile MFT >= 78, Guven >= %80 ve son 5-10 dk'da tek taraf >= +0.12 xG urettiyse
-    sg_burst_h = (mft_tot >= 78 and rel >= 80 and mft_h >= 44 and total_pace >= 0.40) and (d5_xg_h >= 0.12 or d10_h >= 0.13)
-    sg_burst_a = (mft_tot >= 78 and rel >= 80 and mft_a >= 44 and total_pace >= 0.40) and (d5_xg_a >= 0.12 or d10_a >= 0.13)
-
-    h2_xg_sum = float(cur_row.get("h2_xg_h") or 0.0) + float(cur_row.get("h2_xg_a") or 0.0)
-
-    # DENGELI KALITE ESIGI (%80 Guvenilirlik + 0.45 Tempo) VEYA SHUTLI DIKEY KIRILMA VEYA SG KISA PENCERE PATLAMASI
-    high_h2_xg_quality = (cur_min >= 55 and mft_tot >= 72 and rel >= 80 and h2_xg_sum >= 0.85 and total_pace >= 0.38)
-    base_quality = ((mft_tot >= 78 and rel >= 80 and total_pace >= 0.45 and prev_ok) or mft_breakout or sg_burst_h or sg_burst_a or high_h2_xg_quality)
-
-    surge_h = (mft_h >= 42) and (
-        (d10_h >= 0.13 or d5_xg_h >= 0.12 or d10_act_h >= 2 or mft_slope >= 2.0) or (mft_tot >= 86 and pace_h >= 0.28) or mft_breakout
-    )
-    surge_a = (mft_a >= 42) and (
-        (d10_a >= 0.13 or d5_xg_a >= 0.12 or d10_act_a >= 2 or mft_slope >= 2.0) or (mft_tot >= 86 and pace_a >= 0.28) or mft_breakout
-    )
-
-    cooldown_ok = (cur_hs == 0 and cur_as == 0) or (ng_mins >= 2)
-
-    # KESINTISIZ GOL SINYALI PENCERESI (1Y / 2Y DK SINIRI KALDIRILDI: 10' - 82')
-    if 10 <= cur_min <= 82 and cooldown_ok and base_quality:
-        half_tag = "1Y" if cur_min <= 45 else "2Y"
-        if (surge_h or sg_burst_h) and (mft_h >= mft_a or pace_h > pace_a):
-            high_pressure = 1
-            signal_window = f"{half_tag} GOL"
-            hp_side = f"{half_tag} • EV SAHİBİ"
-        elif (surge_a or sg_burst_a):
-            high_pressure = 1
-            signal_window = f"{half_tag} GOL"
-            hp_side = f"{half_tag} • DEPLASMAN"
-
-    sig_val = 1 if high_pressure == 1 else 0
+    abluka_1y = 0
+    abluka_side = ""
+    if 15 <= cur_min <= 37 and cur_hs == cur_as and rel_v >= 80:
+        if (mft_h_v - mft_a_v) >= 18.0 and mft_h_v >= 28.0 and sot_h_v >= 2 and tot_h >= 0.30 and slope_h >= 1.5:
+            abluka_1y = 1
+            abluka_side = f"EV ({cur_row.get('home_team', 'Ev')})"
+        elif (mft_a_v - mft_h_v) >= 18.0 and mft_a_v >= 28.0 and sot_a_v >= 2 and tot_a >= 0.30 and slope_a >= 1.5:
+            abluka_1y = 1
+            abluka_side = f"DEP ({cur_row.get('away_team', 'Dep')})"
 
     return {
-        **cur_row,
-        "signal": sig_val,
-        "high_pressure": high_pressure,
-        "hp_side": hp_side,
-        "signal_window": signal_window,
-        "pace_total": total_pace,
-        "mft_slope": mft_slope,
-        "xg_timeline": timeline if "timeline" in locals() else []
+        "h1_xg_h": h1_xg_h, "h1_xg_a": h1_xg_a,
+        "h2_xg_h": h2_xg_h, "h2_xg_a": h2_xg_a,
+        "cyc15_h": cyc15_h, "cyc15_a": cyc15_a,
+        "d10_h": d10_h, "d10_a": d10_a,
+        "ng_mins": ng_mins, "ng_xg_h": ng_xg_h, "ng_xg_a": ng_xg_a,
+        "d5_h": d5_h, "d5_a": d5_a,
+        "abluka_1y": abluka_1y,
+        "abluka_side": abluka_side,
+        "pace_total": pace_tot,
+        "mft_slope": max(slope_h, slope_a),
+        "xg_timeline": xg_timeline
     }
 
 
 
-# --- SINYAL BASARI TAKIP MOTORU ---
+import subprocess
+
+def send_android_notification(match_id, sig_window, sig_tier, minute, home_team, away_team):
+    try:
+        icon = "👑" if sig_tier == "ULTRA" else ("⚡" if sig_tier == "1Y_ABLUKA" else "💎")
+        title = f"{icon} {sig_window} • {minute}'"
+        content = f"{home_team} - {away_team}"
+        nid = f"golradar_{match_id}_{sig_tier}"
+        subprocess.Popen([
+            "termux-notification",
+            "--id", nid,
+            "--title", title,
+            "--content", content,
+            "--priority", "high",
+            "--vibrate", "300,150,300",
+            "--action", "am start -a android.intent.action.VIEW -d http://127.0.0.1:5055"
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        print("NOTIF_ERR:", e)
+
+import threading
+_tracker_lock = threading.Lock()
+
 def ensure_signal_table(conn):
     c = conn.cursor()
     c.execute("""
@@ -549,62 +568,101 @@ def ensure_signal_table(conn):
             away_team TEXT,
             sig_min INTEGER,
             sig_score TEXT,
-            sig_tot_goals INTEGER,
             hp_side TEXT,
             status TEXT DEFAULT 'ACTIVE',
             goal_min INTEGER,
             goal_score TEXT,
             created_ts INTEGER,
-            day_str TEXT
+            signal_window TEXT DEFAULT 'PREMİUM SİNYAL',
+            signal_tier TEXT DEFAULT 'PREMIUM'
         )
     """)
+    for col in ("signal_window", "signal_tier"):
+        try:
+            c.execute(f"ALTER TABLE signal_tracker ADD COLUMN {col} TEXT")
+        except Exception:
+            pass
     conn.commit()
 
-_tracker_lock = threading.Lock()
 def update_signal_tracker(conn, rows):
     ensure_signal_table(conn)
     c = conn.cursor()
     now_ts = int(time.time())
-    day_str = time.strftime("%Y-%m-%d", time.localtime(now_ts + 3 * 3600))
+    c.execute("SELECT id, match_id, sig_min, sig_score, signal_tier FROM signal_tracker WHERE status='ACTIVE'")
+    active_rows = c.fetchall()
+    active_map = {str(r[1]): r for r in active_rows}
+    live_map = {str(m.get("match_id")): m for m in rows}
 
-    # 1. Yeni sinyalleri kaydet (ayni mac icin son 15 dk icinde aktif sinyal yoksa)
+    # Aktif sinyalleri guncelle (WON / EXPIRED)
+    for mid, rec in active_map.items():
+        rec_id, _, sig_min, sig_score, sig_tier = rec
+        try:
+            sh0, sa0 = [int(x) for x in str(sig_score or "0-0").split("-")]
+        except Exception:
+            sh0, sa0 = 0, 0
+        lm = live_map.get(mid)
+        if not lm:
+            # Yayindan dustuyse bitmis say
+            c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (rec_id,))
+            continue
+        cur_hs = int(lm.get("home_score") or 0)
+        cur_as = int(lm.get("away_score") or 0)
+        cur_min = int(lm.get("minute") or 0)
+        m_txt = str(lm.get("minute_text") or "").upper()
+
+        if (cur_hs + cur_as) > (sh0 + sa0):
+            # Gol geldi -> gercek gol dakikasini cek
+            g_min = cur_min
+            try:
+                rgs = get_real_goal_minutes(mid)
+                if rgs:
+                    mm = re.search(r"(\d+)", rgs[-1])
+                    if mm:
+                        g_min = int(mm.group(1))
+            except Exception:
+                pass
+            c.execute(
+                "UPDATE signal_tracker SET status='WON', goal_min=?, goal_score=? WHERE id=?",
+                (g_min, f"{cur_hs}-{cur_as}", rec_id)
+            )
+        elif m_txt == "MS" or cur_min >= 90:
+            c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (rec_id,))
+        elif sig_tier == "1Y_ABLUKA" and (cur_min >= 46 or m_txt in ("IY", "HT")):
+            c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (rec_id,))
+
+    # Yeni sinyal uretilen maclari takibe al
     for m in rows:
+        mid = str(m.get("match_id"))
+        if mid in active_map:
+            continue
         if int(m.get("high_pressure") or 0) == 1 or int(m.get("signal") or 0) == 1:
-            mid = str(m.get("match_id"))
-            cur_min = int(m.get("minute") or 0)
+            _stier = m.get("signal_tier") or "PREMIUM"
+            c.execute("SELECT 1 FROM signal_tracker WHERE match_id=? AND COALESCE(signal_tier, 'PREMIUM')=?", (mid, _stier))
+            if c.fetchone():
+                continue
             hs = int(m.get("home_score") or 0)
             as_ = int(m.get("away_score") or 0)
-            tot_g = hs + as_
-            c.execute("SELECT id, sig_min, status FROM signal_tracker WHERE match_id=? ORDER BY id DESC LIMIT 1", (mid,))
-            prev = c.fetchone()
-            if not prev or (prev[2] == 'EXPIRED' and cur_min - int(prev[1] or 0) >= 20):
-                side = m.get("hp_side") or m.get("advantage") or "BASKI"
-                c.execute("""
-                    INSERT INTO signal_tracker (match_id, league, home_team, away_team, sig_min, sig_score, sig_tot_goals, hp_side, status, created_ts, day_str)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-                """, (mid, m.get("league", ""), m.get("home_team", ""), m.get("away_team", ""), cur_min, f"{hs}-{as_}", tot_g, side, now_ts, day_str))
-
-    # 2. Aktif sinyalleri canli skorlarla karsilastir
-    live_map = {str(m.get("match_id")): m for m in rows}
-    c.execute("SELECT id, match_id, sig_min, sig_tot_goals, created_ts FROM signal_tracker WHERE status='ACTIVE'")
-    actives = c.fetchall()
-    for sid, mid, s_min, s_tot, c_ts in actives:
-        if mid in live_map:
-            lm = live_map[mid]
-            cur_min = int(lm.get("minute") or s_min)
-            hs = int(lm.get("home_score") or 0)
-            as_ = int(lm.get("away_score") or 0)
-            if (hs + as_) > int(s_tot):
-                c.execute("""
-                    UPDATE signal_tracker
-                    SET status='WON', goal_min=?, goal_score=?
-                    WHERE id=?
-                """, (cur_min, f"{hs}-{as_}", sid))
-            elif (int(s_min) <= 45 and cur_min > 45) or (cur_min >= 90) or (now_ts - int(c_ts)) > 2400:
-                c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (sid,))
-        else:
-            if (now_ts - int(c_ts)) > 1500:
-                c.execute("UPDATE signal_tracker SET status='EXPIRED' WHERE id=?", (sid,))
+            c.execute("""
+                INSERT INTO signal_tracker (
+                    match_id, league, home_team, away_team, sig_min, sig_score,
+                    hp_side, status, created_ts, signal_window, signal_tier
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            """, (
+                mid, m.get("league", ""), m.get("home_team", ""), m.get("away_team", ""),
+                int(m.get("minute") or 0), f"{hs}-{as_}",
+                m.get("hp_side") or m.get("advantage") or "",
+                "ACTIVE", now_ts,
+                m.get("signal_window") or "PREMİUM SİNYAL",
+                m.get("signal_tier") or "PREMIUM"
+            ))
+            send_android_notification(
+                mid,
+                m.get("signal_window") or "PREMİUM SİNYAL",
+                m.get("signal_tier") or "PREMIUM",
+                int(m.get("minute") or 0),
+                m.get("home_team", ""),
+                m.get("away_team", "")
+            )
     conn.commit()
 
 @app.route("/api/signals_stats")
@@ -612,7 +670,6 @@ def api_signals_stats():
     conn = sqlite3.connect(DB_PATH)
     ensure_signal_table(conn)
     c = conn.cursor()
-    day_str = time.strftime("%Y-%m-%d", time.localtime(int(time.time()) + 3 * 3600))
     cutoff_24h = int(time.time()) - 86400
     c.execute("SELECT COUNT(*) FROM signal_tracker WHERE created_ts>=? AND status='WON'", (cutoff_24h,))
     won_today = c.fetchone()[0]
@@ -620,27 +677,28 @@ def api_signals_stats():
     closed_today = c.fetchone()[0]
     c.execute("SELECT COUNT(*) FROM signal_tracker WHERE status='ACTIVE'")
     active_cnt = c.fetchone()[0]
-
+    rate = int(round((won_today / closed_today) * 100)) if closed_today > 0 else 0
     c.execute("""
-        SELECT id, league, home_team, away_team, sig_min, sig_score, hp_side, status, goal_min, goal_score
+        SELECT id, league, home_team, away_team, sig_min, sig_score, hp_side, status, goal_min, goal_score,
+               COALESCE(signal_window, 'PREMİUM SİNYAL'), COALESCE(signal_tier, 'PREMIUM')
         FROM signal_tracker
-        WHERE status='WON'
-        ORDER BY id DESC LIMIT 20
-    """)
-    won_list = [
-        {
+        WHERE created_ts >= ? AND status IN ('WON', 'EXPIRED')
+        ORDER BY id DESC
+    """, (cutoff_24h,))
+    won_list = []
+    for r in c.fetchall():
+        won_list.append({
             "id": r[0], "league": r[1], "home_team": r[2], "away_team": r[3],
             "sig_min": r[4], "sig_score": r[5], "hp_side": r[6],
-            "status": r[7], "goal_min": r[8], "goal_score": r[9]
-        }
-        for r in c.fetchall()
-    ]
+            "status": r[7], "goal_min": r[8], "goal_score": r[9],
+            "signal_window": r[10], "signal_tier": r[11]
+        })
     conn.close()
-    rate = round((won_today / closed_today) * 100) if closed_today > 0 else 0
     return jsonify({
         "won_today": won_today,
         "closed_today": closed_today,
-        "active": active_cnt,
+        "active_cnt": active_cnt,
+        "active_today": active_cnt,
         "rate": rate,
         "won_list": won_list
     })
@@ -653,7 +711,7 @@ def api_matches():
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
-        cutoff_ts = int(time.time()) - 600
+        cutoff_ts = int(time.time()) - 180
         c.execute("""
             SELECT s.* FROM snapshots s
             INNER JOIN (
@@ -672,15 +730,134 @@ def api_matches():
         try:
             c.execute("SELECT DISTINCT match_id FROM signal_tracker WHERE status='WON'")
             won_mids = {str(r[0]) for r in c.fetchall()}
+            c.execute("SELECT match_id, sig_min, hp_side, signal_window, signal_tier FROM signal_tracker WHERE status='ACTIVE'")
+            active_sig_map = {
+                str(r[0]): {
+                    "sig_min": r[1],
+                    "hp_side": r[2] or "",
+                    "signal_window": r[3] or "PREMİUM SİNYAL",
+                    "signal_tier": r[4] or "PREMIUM",
+                }
+                for r in c.fetchall()
+            }
         except Exception:
             won_mids = set()
+            active_sig_map = {}
+
+        # Mevcut tabloda eksik kolon varsa sessizce ekle
+        for _col in ("signal_window", "signal_tier"):
+            try:
+                c.execute(f"ALTER TABLE signal_tracker ADD COLUMN {_col} TEXT")
+                conn.commit()
+            except Exception:
+                pass
+
         for _r in rows:
             _mid = str(_r.get("match_id"))
             _min = int(_r.get("minute") or 0)
-            if _mid in won_mids or _min >= 83:
+            _age = int(time.time()) - int(_r.get("ts") or 0)
+            if _age >= 150:
+                _r["minute_text"] = "MS"
+            elif _min >= 90 and _r.get("minute_text") != "MS":
+                _r["minute_text"] = "90+'"
+            elif not _r.get("minute_text"):
+                _r["minute_text"] = f"{_min}'"
+
+            is_ms = (_r.get("minute_text") == "MS")
+            _is_1y_sig = (_r.get("signal_tier") == "1Y_ABLUKA") or (_mid in active_sig_map and active_sig_map[_mid].get("signal_tier") == "1Y_ABLUKA")
+            _1y_ended = _is_1y_sig and (_min >= 46 or str(_r.get("minute_text") or "").upper() in ("IY", "HT"))
+
+            if int(_r.get("signal") or 0) == 1 and int(_r.get("high_pressure") or 0) == 0 and _mid not in won_mids and not is_ms:
+                _r["high_pressure"] = 1
+                if not _r.get("hp_side"):
+                    _r["hp_side"] = _r.get("advantage") or "BASKI"
+                if not _r.get("signal_window"):
+                    _r["signal_window"] = "PREMİUM SİNYAL"
+                if not _r.get("signal_tier"):
+                    _r["signal_tier"] = "PREMIUM"
+
+            # Son 3 dakika icinde gol olmussa golun kendi istatistik sicramasina hayalet sinyal uretme
+            _recent_goal = False
+            if _mid not in active_sig_map and (int(_r.get("high_pressure") or 0) == 1 or int(_r.get("signal") or 0) == 1 or _r.get("abluka_1y") == 1):
+                try:
+                    _rgs = get_real_goal_minutes(_mid)
+                    if _rgs:
+                        _gm = re.search(r"(\d+)", _rgs[-1])
+                        if _gm and abs(_min - int(_gm.group(1))) <= 3:
+                            _recent_goal = True
+                except Exception:
+                    pass
+            if _recent_goal:
                 _r["high_pressure"] = 0
                 _r["signal"] = 0
-        rows.sort(key=lambda x: (x.get("high_pressure", 0), x.get("signal", 0), x.get("reliability", 0), x.get("mft_total", 0)), reverse=True)
+                _r["abluka_1y"] = 0
+
+            # BASKIN MFT & CEZA SAHASI ABLUKASI (Al-Ahli tipi mutlak ustunluk)
+            _mft_h = float(_r.get("mft_h") or 0)
+            _mft_a = float(_r.get("mft_a") or 0)
+            _mft_diff = abs(_mft_h - _mft_a)
+            _rel = int(_r.get("reliability") or 0)
+            _box_dom = max(int(_r.get("box_h") or 0), int(_r.get("box_a") or 0))
+            _sot_dom = max(int(_r.get("sot_h") or 0), int(_r.get("sot_a") or 0))
+            _score_diff = abs(int(_r.get("home_score") or 0) - int(_r.get("away_score") or 0))
+            if (
+                int(_r.get("signal") or 0) == 1
+                and _mid not in won_mids
+                and not is_ms
+                and "İY" not in str(_r.get("minute_text") or "").upper()
+                and 50 <= _min <= 84
+                and _score_diff <= 1
+                and max(_mft_h, _mft_a) >= 58
+                and _mft_diff >= 22
+                and _rel >= 88
+                and (_box_dom >= 10 or _sot_dom >= 7)
+            ):
+                _r["high_pressure"] = 1
+                if not _r.get("signal_window"):
+                    _r["signal_window"] = "BASKIN MFT SİNYALİ"
+                if not _r.get("signal_tier"):
+                    _r["signal_tier"] = "ULTRA"
+
+            if _r.get("abluka_1y") == 1 and _mid not in won_mids and not is_ms:
+                _r["high_pressure"] = 1
+                _r["signal"] = 1
+                _r["hp_side"] = _r.get("abluka_side") or _r.get("advantage")
+                _r["signal_window"] = "1Y ABLUKA SİNYALİ"
+                _r["signal_tier"] = "1Y_ABLUKA"
+
+            if _mid in won_mids or is_ms or _1y_ended:
+                # Gol geldiyse (WON) veya mac bittiyse (MS) Sinyaller sekmesinden kaldir
+                _r["high_pressure"] = 0
+                _r["signal"] = 0
+            elif _mid in active_sig_map:
+                # 10'-82' arasi sinyal almis mac: arka planda degerler olculmeye devam eder, mac bitene veya gol olana kadar Sinyaller sekmesinde kilitli kalir
+                _saved = active_sig_map[_mid]
+                _r["high_pressure"] = 1
+                _r["signal"] = 1
+                if not _r.get("hp_side"):
+                    _r["hp_side"] = _saved["hp_side"]
+                if not _r.get("signal_window"):
+                    _r["signal_window"] = _saved["signal_window"]
+                if not _r.get("signal_tier"):
+                    _r["signal_tier"] = _saved["signal_tier"]
+            elif _min >= 83:
+                # 83'ten sonra sifirdan yeni sinyal uretme
+                _r["high_pressure"] = 0
+                _r["signal"] = 0
+        for _r in rows:
+            _mid = str(_r.get("match_id"))
+            if _mid in active_sig_map or int(_r.get("high_pressure") or 0) == 1:
+                try:
+                    _rg = get_real_goal_minutes(_mid)
+                    if _rg:
+                        _msc = re.search(r"\((\d+)-(\d+)\)", _rg[-1])
+                        if _msc:
+                            _gh, _ga = int(_msc.group(1)), int(_msc.group(2))
+                            _r["home_score"] = max(int(_r.get("home_score") or 0), _gh)
+                            _r["away_score"] = max(int(_r.get("away_score") or 0), _ga)
+                except Exception:
+                    pass
+        rows.sort(key=lambda x: (1 if x.get("signal_tier") == "ULTRA" else 0, x.get("high_pressure", 0), x.get("signal", 0), x.get("reliability", 0), x.get("mft_total", 0)), reverse=True)
         try:
             with _tracker_lock:
                 update_signal_tracker(conn, rows)
@@ -698,28 +875,44 @@ def api_matches():
 
 def get_real_goal_minutes(match_id):
     try:
-        url = f"https://global.flashscore.ninja/2/x/feed/df_sui_1_{match_id}"
-        r = requests.get(url, headers=HEADERS, timeout=6)
-        if r.status_code != 200 or not r.text:
+        ts_bust = int(time.time() * 1000)
+        raw_txt = ""
+        for host in ("global.flashscore.ninja", "d.flashscore.com", "local-global.flashscore.ninja"):
+            try:
+                url = f"https://{host}/2/x/feed/df_sui_1_{match_id}?_t={ts_bust}"
+                hdrs = {**HEADERS, "Cache-Control": "no-cache", "Pragma": "no-cache"}
+                r = requests.get(url, headers=hdrs, timeout=5)
+                if r.status_code == 200 and r.text and "~III÷" in r.text:
+                    raw_txt = r.text
+                    break
+            except Exception:
+                continue
+        if not raw_txt:
             return []
-        goals = []
-        blocks = r.text.split("~III÷")
-        h_cnt, a_cnt = 0, 0
-        for b in blocks[1:]:
+        raw_events = []
+        blocks = raw_txt.split("~III÷")
+        for idx, b in enumerate(blocks[1:]):
             fields = {}
             for item in b.split("¬"):
                 if "÷" in item:
                     k, v = item.split("÷", 1)
                     fields[k] = v
             if fields.get("IK") == "Goal":
-                minute = fields.get("IB", "?")
-                side = fields.get("IA", "")
-                if side == "1":
-                    h_cnt += 1
-                    goals.append(f"⚽ {minute}' Ev ({h_cnt}-{a_cnt})")
-                elif side == "2":
-                    a_cnt += 1
-                    goals.append(f"⚽ {minute}' Dep ({h_cnt}-{a_cnt})")
+                m_str = str(fields.get("IB", "0")).replace("'", "").strip()
+                parts = m_str.split("+")
+                base_m = int(re.sub(r"\D", "", parts[0]) or 0)
+                extra_m = int(re.sub(r"\D", "", parts[1]) or 0) if len(parts) > 1 else 0
+                raw_events.append((base_m, extra_m, idx, m_str, fields.get("IA", "")))
+        raw_events.sort(key=lambda x: (x[0], x[1], x[2]))
+        goals = []
+        h_cnt, a_cnt = 0, 0
+        for _, _, _, m_str, side in raw_events:
+            if side == "1":
+                h_cnt += 1
+                goals.append(f"⚽ {m_str}' Ev ({h_cnt}-{a_cnt})")
+            elif side == "2":
+                a_cnt += 1
+                goals.append(f"⚽ {m_str}' Dep ({h_cnt}-{a_cnt})")
         return goals
     except Exception:
         return []
@@ -751,10 +944,32 @@ def api_history(match_id):
                     db_goals.append(f"⚽ {r['minute']}' Dep ({h}-{a})")
             prev_h, prev_a = h, a
 
-        conn.close()
         real_goals = get_real_goal_minutes(match_id)
         final_goals = real_goals if real_goals else db_goals
-        return jsonify({"history": all_rows[-30:], "goals": final_goals})
+        live_hs = all_rows[-1]["home_score"] if all_rows else 0
+        live_as = all_rows[-1]["away_score"] if all_rows else 0
+        if real_goals:
+            m_sc = re.search(r"\((\d+)-(\d+)\)", real_goals[-1])
+            if m_sc:
+                gh, ga = int(m_sc.group(1)), int(m_sc.group(2))
+                if gh > live_hs or ga > live_as:
+                    live_hs = max(live_hs, gh)
+                    live_as = max(live_as, ga)
+                    c.execute(
+                        "UPDATE snapshots SET home_score = ?, away_score = ? WHERE id = (SELECT id FROM snapshots WHERE match_id = ? ORDER BY ts DESC LIMIT 1)",
+                        (live_hs, live_as, match_id),
+                    )
+                    conn.commit()
+                    if all_rows:
+                        all_rows[-1]["home_score"] = live_hs
+                        all_rows[-1]["away_score"] = live_as
+        conn.close()
+        return jsonify({
+            "history": all_rows[-30:],
+            "goals": final_goals,
+            "home_score": live_hs,
+            "away_score": live_as,
+        })
     except Exception:
         return jsonify([])
 
